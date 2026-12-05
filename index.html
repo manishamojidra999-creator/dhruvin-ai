@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dhruvin AI Assistant</title>
+
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="apple-touch-icon" href="logo.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#121216">
+
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-top">
+                <h1 class="brand-title">
+                    <img src="logo.png" alt="Dhruvin AI Logo" class="brand-logo">
+                    Dhruvin AI
+                </h1>
+                <button id="new-chat-btn" class="new-chat-btn">+ New Chat</button>
+            </div>
+            <div class="sidebar-footer">
+                Science • Maths • History • General
+            </div>
+        </aside>
+
+        <!-- Main Chat Area -->
+        <main class="chat-container">
+            <header class="chat-header">
+                <div class="header-brand">
+                    <img src="logo.png" alt="Logo" class="header-logo">
+                    <h2>Dhruvin AI Assistant</h2>
+                </div>
+                <div class="header-controls">
+                    <select id="language-select" class="lang-select" title="Choose Language">
+                        <option value="English|en-US">🌐 English</option>
+                        <option value="Hindi|hi-IN">🇮🇳 हिन्दी (Hindi)</option>
+                        <option value="Gujarati|gu-IN">🇮🇳 ગુજરાતી (Gujarati)</option>
+                        <option value="Marathi|mr-IN">🇮🇳 मराठी (Marathi)</option>
+                        <option value="Spanish|es-ES">🇪🇸 Español (Spanish)</option>
+                        <option value="French|fr-FR">🇫🇷 Français (French)</option>
+                        <option value="German|de-DE">🇩🇪 Deutsch (German)</option>
+                        <option value="Japanese|ja-JP">🇯🇵 日本語 (Japanese)</option>
+                        <option value="Arabic|ar-SA">🇸🇦 العربية (Arabic)</option>
+                        <option value="Chinese|zh-CN">🇨🇳 中文 (Chinese)</option>
+                    </select>
+                    <button id="tts-toggle-btn" class="icon-btn" title="Toggle Voice Reply">🔊 Voice On</button>
+                </div>
+            </header>
+
+            <div id="chat-messages" class="chat-messages">
+                <div class="message bot-message" id="welcome-msg">
+                    Hello! I am Dhruvin AI. Choose any language above, type a message, or click the microphone to talk!
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <div class="input-area">
+                <form id="chat-form" class="input-wrapper">
+                    <input type="text" id="user-input" placeholder="Message Dhruvin AI..." autocomplete="off" required>
+                    <button type="button" id="voice-btn" class="voice-btn" title="Speak">🎤</button>
+                    <button type="submit" id="send-btn" class="send-btn" title="Send">➤</button>
+                </form>
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
