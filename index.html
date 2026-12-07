@@ -4,19 +4,42 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Dhruvin AI Assistant</title>
-
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="logo.png">
     <link rel="apple-touch-icon" href="logo.png">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#121216">
-
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="app-container">
-        <!-- Sidebar -->
+    <div id="auth-screen" class="auth-overlay">
+        <div class="auth-card">
+            <img src="logo.png" alt="Dhruvin AI Logo" class="auth-logo">
+            <h2>Welcome to Dhruvin AI</h2>
+            <p class="auth-subtitle">Sign in with your mobile number & OTP</p>
+
+            <form id="mobile-form" class="auth-form">
+                <div class="phone-input-group">
+                    <span class="country-prefix">+91</span>
+                    <input type="tel" id="mobile-input" placeholder="Enter 10-digit mobile number" maxlength="15" required autocomplete="tel">
+                </div>
+                <div id="mobile-error" class="auth-error"></div>
+                <button type="submit" id="send-otp-btn" class="auth-submit-btn">Send OTP</button>
+            </form>
+
+            <form id="otp-form" class="auth-form hidden">
+                <div id="otp-sent-info" class="otp-info-box">OTP sent</div>
+                <div id="demo-otp-banner" class="demo-otp-banner hidden"></div>
+                <input type="text" id="otp-input" placeholder="Enter 6-digit OTP" maxlength="6" inputmode="numeric" required>
+                <div id="otp-error" class="auth-error"></div>
+                <button type="submit" id="verify-otp-btn" class="auth-submit-btn">Verify & Login</button>
+                <button type="button" id="change-number-btn" class="link-btn">← Change Mobile Number</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="main-app" class="app-container hidden">
         <aside class="sidebar">
             <div class="sidebar-top">
                 <h1 class="brand-title">
@@ -24,20 +47,32 @@
                     Dhruvin AI
                 </h1>
                 <button id="new-chat-btn" class="new-chat-btn">+ New Chat</button>
+
+                <div class="history-section">
+                    <div class="history-label">Saved Chats</div>
+                    <div id="history-list" class="history-list"></div>
+                </div>
             </div>
+
             <div class="sidebar-footer">
-                Science • Maths • History • General
+                <div id="logged-user-label" class="user-badge">📱 +91...</div>
+                <button id="logout-btn" class="logout-btn">Logout</button>
             </div>
         </aside>
 
-        <!-- Main Chat Area -->
         <main class="chat-container">
             <header class="chat-header">
                 <div class="header-brand">
                     <img src="logo.png" alt="Logo" class="header-logo">
-                    <h2>Dhruvin AI Assistant</h2>
+                    <h2>Dhruvin AI</h2>
                 </div>
                 <div class="header-controls">
+                    <select id="engine-select" class="lang-select" title="Switch App">
+                        <option value="dhruvin">👑 Dhruvin AI (My App)</option>
+                        <option value="google_web">🔍 Open Google Inside</option>
+                        <option value="chatgpt_open">🤖 Open Real ChatGPT</option>
+                    </select>
+
                     <select id="language-select" class="lang-select" title="Choose Language">
                         <option value="English|en-US">🌐 English</option>
                         <option value="Hindi|hi-IN">🇮🇳 हिन्दी (Hindi)</option>
@@ -50,23 +85,33 @@
                         <option value="Arabic|ar-SA">🇸🇦 العربية (Arabic)</option>
                         <option value="Chinese|zh-CN">🇨🇳 中文 (Chinese)</option>
                     </select>
+
                     <button id="tts-toggle-btn" class="icon-btn" title="Toggle Voice Reply">🔊 Voice On</button>
                 </div>
             </header>
 
-            <div id="chat-messages" class="chat-messages">
-                <div class="message bot-message" id="welcome-msg">
-                    Hello! I am Dhruvin AI. Choose any language above, type a message, or click the microphone to talk!
+            <div id="dhruvin-view" class="view-panel">
+                <div id="chat-messages" class="chat-messages">
+                    <div class="message bot-message" id="welcome-msg">
+                        Hello! All your chats are automatically saved in the left sidebar. Ask anything below, or switch the top dropdown to open Google or ChatGPT!
+                    </div>
+                </div>
+
+                <div class="input-area">
+                    <form id="chat-form" class="input-wrapper">
+                        <input type="text" id="user-input" placeholder="Message Dhruvin AI..." autocomplete="off" required>
+                        <button type="button" id="voice-btn" class="voice-btn" title="Speak">🎤</button>
+                        <button type="submit" id="send-btn" class="send-btn" title="Send">➤</button>
+                    </form>
                 </div>
             </div>
 
-            <!-- Input Area -->
-            <div class="input-area">
-                <form id="chat-form" class="input-wrapper">
-                    <input type="text" id="user-input" placeholder="Message Dhruvin AI..." autocomplete="off" required>
-                    <button type="button" id="voice-btn" class="voice-btn" title="Speak">🎤</button>
-                    <button type="submit" id="send-btn" class="send-btn" title="Send">➤</button>
-                </form>
+            <div id="external-view" class="external-panel hidden">
+                <div class="external-toolbar">
+                    <span id="external-label">Google Search</span>
+                    <a id="external-popout" href="https://google.com" target="_blank" rel="noopener noreferrer" class="icon-btn">↗ Open Full Tab</a>
+                </div>
+                <div id="external-frame-holder" class="external-frame-holder"></div>
             </div>
         </main>
     </div>
