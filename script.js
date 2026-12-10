@@ -1,4 +1,4 @@
-window.addEventListener('DOMContentLoaded', () => {
+﻿window.addEventListener('DOMContentLoaded', () => {
     const splash = document.getElementById('splash-screen');
     if (splash) {
         setTimeout(() => splash.classList.add('fade-out'), 1900);
@@ -294,18 +294,74 @@ newChatBtn.addEventListener('click', () => {
 
 engineSelect.addEventListener('change', () => {
     const choice = engineSelect.value;
-    engineSelect.value = 'dhruvin';
-    externalView.classList.add('hidden');
-    dhruvinView.classList.remove('hidden');
-    externalFrameHolder.innerHTML = '';
-
+    if (choice === 'dhruvin') {
+        externalView.classList.add('hidden');
+        dhruvinView.classList.remove('hidden');
+        return;
+    }
     if (choice === 'google_web') {
-        openExternalWindow('https://' + ['www', 'google', 'com'].join('.'), 'Google Search');
-    } else if (choice === 'chatgpt_open') {
-        openExternalWindow('https://' + ['chatgpt', 'com'].join('.'), 'ChatGPT');
+        dhruvinView.classList.add('hidden');
+        externalView.classList.remove('hidden');
+        const inp = document.getElementById('inapp-search-input');
+        if (inp) inp.focus();
+        return;
+    }
+    if (choice === 'chatgpt_open') {
+        engineSelect.value = 'dhruvin';
+        const gptUrl = 'https://chatgpt.com';
+        const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+        if (isLocal) {
+            fetch('/api/open-chatgpt', { method: 'POST' }).catch(() => window.open(gptUrl, '_blank'));
+        } else {
+            window.open(gptUrl, '_blank', 'noopener,noreferrer');
+        }
     }
 });
-
+const backToChatBtn = document.getElementById('back-to-chat-btn');
+if (backToChatBtn) {
+    backToChatBtn.addEventListener('click', () => {
+        engineSelect.value = 'dhruvin';
+        externalView.classList.add('hidden');
+        dhruvinView.classList.remove('hidden');
+    });
+}
+const inappSearchForm = document.getElementById('inapp-search-form');
+if (inappSearchForm) {
+    inappSearchForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = document.getElementById('inapp-search-input').value.trim();
+        const box = document.getElementById('inapp-search-results');
+        if (!q) return;
+        document.getElementById('external-popout').href = 'https://google.com' + encodeURIComponent(q);
+        box.innerHTML = '<div style="color:#5f6368;text-align:center;">Searching...</div>';
+        try {
+            const res = await fetch('/api/web-search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: q })
+            });
+            const data = await res.json();
+            box.innerHTML = '';
+            if (!data.results || !data.results.length) {
+                box.innerHTML = '<div style="color:#5f6368;text-align:center;">No results found.</div>';
+                return;
+            }
+            data.results.forEach(r => {
+                const item = document.createElement('a');
+                item.href = r.url;
+                item.target = '_blank';
+                item.rel = 'noopener noreferrer';
+                item.style.cssText = 'text-decoration:none;display:block;padding:12px 14px;border-radius:12px;border:1px solid #e8eaed;background:#f8f9fa;';
+                item.innerHTML = '<div style="color:#1a0dab;font-size:1.05rem;font-weight:600;margin-bottom:3px;">' + r.title + '</div>' +
+                                 '<div style="color:#006621;font-size:0.78rem;margin-bottom:4px;word-break:break-all;">' + r.url + '</div>' +
+                                 '<div style="color:#4d5156;font-size:0.88rem;line-height:1.4;">' + r.snippet + '</div>';
+                box.appendChild(item);
+            });
+        } catch (err) {
+            box.innerHTML = '<div style="color:#d93025;text-align:center;">Search error: ' + err.message + '</div>';
+        }
+    });
+}
 function getSelectedLanguage() {
     const parts = languageSelect.value.split('|');
     return { langName: parts.at(0), langCode: parts.at(1) };
@@ -360,42 +416,17 @@ function appendMessage(text, isUser) {
     return div;
 }
 
-function openExternalWindow(url, title) {
-    const isLocalDesktop = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-    if (isLocalDesktop) {
-        fetch('/api/open-url', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: url, title: title || 'Dhruvin AI' })
-        }).catch(() => {});
-        return;
-    }
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-}
-
 function attachVideoCard(parentBubble, videoId, videoTitle) {
     const card = document.createElement('div');
     card.className = 'video-card';
-    const watchUrl = 'https://' + ['www', 'youtube', 'com'].join('.') + '/watch?v=' + encodeURIComponent(videoId);
-    const thumbUrl = 'https://' + ['i', 'ytimg', 'com'].join('.') + '/vi/' + encodeURIComponent(videoId) + '/hqdefault.jpg';
+    const embedSrc = 'https://youtube.com' + encodeURIComponent(videoId) + '?playsinline=1&rel=0';
+    const watchUrl = 'https://youtube.com' + encodeURIComponent(videoId);
     card.innerHTML =
-        '<div class="yt-thumb-click" style="position:relative;cursor:pointer;">' +
-        '<img src="' + thumbUrl + '" alt="YouTube Video" style="width:100%;height:190px;object-fit:cover;display:block;">' +
-        '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.28);">' +
-        '<div style="width:54px;height:38px;background:#ff0000;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.1rem;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,0.5);">PLAY</div>' +
-        '</div></div>' +
+        '<iframe src="' + embedSrc + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>' +
         '<div class="video-card-title" style="display:flex;justify-content:space-between;align-items:center;">' +
         '<span>' + (videoTitle || 'Related Video') + '</span>' +
-        '<span class="yt-watch-btn" style="color:#00f2fe;cursor:pointer;font-size:0.8rem;font-weight:700;">Watch Video</span>' +
+        '<a href="' + watchUrl + '" target="_blank" rel="noopener noreferrer" style="color:#00f2fe;text-decoration:none;font-size:0.78rem;">? YouTube</a>' +
         '</div>';
-    card.querySelector('.yt-thumb-click').addEventListener('click', () => openExternalWindow(watchUrl, videoTitle || 'YouTube Video'));
-    card.querySelector('.yt-watch-btn').addEventListener('click', () => openExternalWindow(watchUrl, videoTitle || 'YouTube Video'));
     parentBubble.appendChild(card);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -479,3 +510,6 @@ chatForm.addEventListener('submit', async (e) => {
         thinkingBubble.textContent = 'Network error: ' + err.message;
     }
 });
+
+
+
