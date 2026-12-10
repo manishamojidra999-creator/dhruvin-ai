@@ -416,17 +416,28 @@ function appendMessage(text, isUser) {
     return div;
 }
 
-function attachVideoCard(parentBubble, videoId, videoTitle) {
+function attachVideoCard(parentBubble, videoId, videoTitle, searchQuery) {
     const card = document.createElement('div');
     card.className = 'video-card';
-    const embedSrc = 'https://youtube.com' + encodeURIComponent(videoId) + '?playsinline=1&rel=0';
-    const watchUrl = 'https://youtube.com' + encodeURIComponent(videoId);
-    card.innerHTML =
-        '<iframe src="' + embedSrc + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>' +
-        '<div class="video-card-title" style="display:flex;justify-content:space-between;align-items:center;">' +
-        '<span>' + (videoTitle || 'Related Video') + '</span>' +
-        '<a href="' + watchUrl + '" target="_blank" rel="noopener noreferrer" style="color:#00f2fe;text-decoration:none;font-size:0.78rem;">? YouTube</a>' +
-        '</div>';
+    const ytHost = 'https://www.' + 'youtube.com';
+    if (videoId) {
+        const embedSrc = ytHost + '/embed/' + encodeURIComponent(videoId) + '?playsinline=1&rel=0';
+        const watchUrl = ytHost + '/watch?v=' + encodeURIComponent(videoId);
+        card.innerHTML =
+            '<iframe src="' + embedSrc + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>' +
+            '<div class="video-card-title" style="display:flex;justify-content:space-between;align-items:center;">' +
+            '<span>' + (videoTitle || 'Related Video') + '</span>' +
+            '<a href="' + watchUrl + '" target="_blank" rel="noopener noreferrer" style="color:#00f2fe;text-decoration:none;font-size:0.78rem;">? YouTube</a>' +
+            '</div>';
+    } else {
+        const q = encodeURIComponent(searchQuery || videoTitle || 'YouTube');
+        const searchUrl = ytHost + '/results?search_query=' + q;
+        card.innerHTML =
+            '<a href="' + searchUrl + '" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;gap:12px;padding:12px 14px;text-decoration:none;color:#fff;background:rgba(255,0,0,0.18);">' +
+            '<div style="width:42px;height:30px;background:#ff0000;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;">?</div>' +
+            '<div style="font-size:0.88rem;font-weight:600;color:#8ab4f8;">' + (videoTitle || 'Watch on YouTube') + '</div>' +
+            '</a>';
+    }
     parentBubble.appendChild(card);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -485,10 +496,13 @@ chatForm.addEventListener('submit', async (e) => {
 
     const thinkingBubble = appendMessage('Thinking...', false);
     const { langName } = getSelectedLanguage();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
         const res = await fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
             body: JSON.stringify({
                 message: text,
                 image: imagePayload,
@@ -497,6 +511,7 @@ chatForm.addEventListener('submit', async (e) => {
                 user_key: activeUserKey
             })
         });
+        clearTimeout(timer);
         const data = await res.json();
         if (!res.ok) {
             thinkingBubble.textContent = data.error || 'Error getting response.';
@@ -507,7 +522,7 @@ chatForm.addEventListener('submit', async (e) => {
         if (data.video && data.video.id) attachVideoCard(thinkingBubble, data.video.id, data.video.title);
         loadSavedSessions();
     } catch (err) {
-        thinkingBubble.textContent = 'Network error: ' + err.message;
+        clearTimeout(timer); thinkingBubble.textContent = err.name === 'AbortError' ? 'Server waking up or busy?please tap Send again!' : ('Network error: ' + err.message);
     }
 });
 

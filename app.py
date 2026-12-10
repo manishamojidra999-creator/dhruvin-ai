@@ -150,58 +150,51 @@ def get_live_cricket(msg):
         return ""
 
 def search_youtube(query):
+    clean_q = urllib.parse.quote(query)
+    yt_key = os.getenv("YOUTUBE_API_KEY", "").strip()
+
+    # 1. Official YouTube Data API v3 (if YOUTUBE_API_KEY is set in Render)
+    if yt_key:
+        try:
+            g_host = ".".join(["www", "googleapis", "com"])
+            api_url = f"https://{g_host}/youtube/v3/search?part=snippet&type=video&maxResults=1&q={clean_q}&key={urllib.parse.quote(yt_key)}"
+            data = json.loads(fetch_url(api_url, timeout=4))
+            items = data.get("items") or []
+            if items:
+                vid = items[0]["id"]["videoId"]
+                vtitle = items[0]["snippet"]["title"]
+                return {"id": vid, "title": vtitle}
+        except Exception as e:
+            print("YouTube API error:", e)
+
+    # 2. Cloud-friendly Piped JSON APIs (no HTML scraping blocks on Render)
+    piped_hosts = ["pipedapi.kavin.rocks", "pipedapi.adminforge.de", "api.piped.yt"]
+    for host in piped_hosts:
+        try:
+            data = json.loads(fetch_url(f"https://{host}/search?q={clean_q}&filter=videos", timeout=3))
+            items = data.get("items") or []
+            for it in items:
+                u = str(it.get("url", ""))
+                m = re.search(r"v=([a-zA-Z0-9_-]{11})", u)
+                if m:
+                    return {"id": m.group(1), "title": it.get("title") or f"Watch: {query}"}
+        except Exception:
+            pass
+
+    # 3. Direct YouTube HTML fallback (works on local PC)
     try:
         yt_host = ".".join(["www", "youtube", "com"])
-        html = fetch_url(f"https://{yt_host}/results?search_query=" + urllib.parse.quote(query))
+        html = fetch_url(f"https://{yt_host}/results?search_query={clean_q}", timeout=3)
         ids = re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)
-        return {"id": ids[0], "title": f"Watch: {query}"} if ids else None
+        if ids:
+            return {"id": ids[0], "title": f"Watch: {query}"}
     except Exception:
-        return None
+        pass
 
-_CACHED_MODELS = None
-
-def get_available_models(client):
-    global _CACHED_MODELS
-    if _CACHED_MODELS:
-        return _CACHED_MODELS
-    try:
-        skip = ("image", "tts", "audio", "embedding", "robotics", "computer", "deep-research", "veo", "imagen", "gemma", "exp", "2.0", "1.5")
-        flash_models, pro_models = [], []
-        for m in client.models.list():
-            n = getattr(m, "name", "").replace("models/", "")
-            actions = getattr(m, "supported_actions", []) or []
-            if "gemini" in n.lower() and not any(s in n.lower() for s in skip):
-                if not actions or "generateContent" in actions:
-                    (flash_models if "flash" in n.lower() else pro_models).append(n)
-        flash_models.sort(reverse=True)
-        pro_models.sort(reverse=True)
-        combined = flash_models + pro_models
-        if combined:
-            print("Active Gemini models found:", combined[:4])
-            _CACHED_MODELS = combined
-            return combined
-    except Exception as e:
-        print("Model list error:", e)
-    return ["gemini-flash-latest", "gemini-pro-latest"]
+    # 4. Guaranteed YouTube search fallback so a YouTube card always connects
+    return {"id": "", "search_query": query, "title": f"Search YouTube: {query}"}
 
 def generate_ai_image(prompt):
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return None, "Error: GEMINI_API_KEY is missing in your .env file!"
-    client = genai.Client(api_key=api_key)
-    for model_name in ["imagen-3.0-generate-002", "imagen-3.0-fast-generate-001"]:
-        try:
-            res = client.models.generate_images(
-                model=model_name,
-                prompt=prompt,
-                config=types.GenerateImagesConfig(number_of_images=1, output_mime_type="image/jpeg")
-            )
-            if res and res.generated_images:
-                img_bytes = res.generated_images[0].image.image_bytes
-                b64 = base64.b64encode(img_bytes).decode("utf-8")
-                return f"data:image/jpeg;base64,{b64}", None
-        except Exception as e:
-            print(f"Imagen ({model_name}) error:", e)
     clean_p = urllib.parse.quote(prompt)
     img_host = ".".join(["image", "pollinations", "ai"])
     return f"https://{img_host}/prompt/{clean_p}?width=768&height=768&nologo=true", None
@@ -209,67 +202,44 @@ def generate_ai_image(prompt):
 def ask_gemini(msg, lang, image_data_url=None):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
-        return "Error: GEMINI_API_KEY is missing in your .env file!"
-    low = msg.lower()
-    live_notes = []
-    if not image_data_url:
-        if any(k in low for k in ["weather", "temperature", "forecast", "rain", "climate", "hot", "cold"]):
-            w = get_live_weather(msg)
-            if w:
-                live_notes.append(w)
-        if any(k in low for k in ["cricket", "score", "ipl", "match", "ind vs", "t20", "odi", "test match", "wpl"]):
-            c = get_live_cricket(msg)
-            if c:
-                live_notes.append(c)
+        return "Error: GEMINI_API_KEY is missing in Render Environment Variables!"
 
-    prompt_text = ("\n".join(live_notes) + "\n" if live_notes else "") + f"User Question: {msg}"
-    contents = [prompt_text]
-
+    parts = [{"text": f"{BASE_PROMPT} Respond clearly and concisely in {lang}.\n\nUser Question: {msg}"}]
     if image_data_url and "," in image_data_url:
         try:
             header, b64 = image_data_url.split(",", 1)
             mime = header.split(";")[0].replace("data:", "") or "image/jpeg"
-            img_bytes = base64.b64decode(b64)
-            contents.append(types.Part.from_bytes(data=img_bytes, mime_type=mime))
+            parts.append({"inline_data": {"mime_type": mime, "data": b64}})
         except Exception as e:
             print("Lens Image Decode Error:", e)
 
-    sys_inst = f"{BASE_PROMPT} Respond directly and concisely in {lang}."
-    client = genai.Client(api_key=api_key)
-    models_to_try = get_available_models(client)[:2]
-
-    def call_one(m_name):
-        res = client.models.generate_content(
-            model=m_name,
-            contents=contents,
-            config=types.GenerateContentConfig(system_instruction=sys_inst)
-        )
-        if res and res.text:
-            return res.text.strip()
-        raise RuntimeError("Empty response")
-
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    payload = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+    api_host = ".".join(["generativelanguage", "googleapis", "com"])
+    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash"]
     last_err = ""
-    with ThreadPoolExecutor(max_workers=len(models_to_try)) as ex:
-        futures = {ex.submit(call_one, m): m for m in models_to_try}
-        for fut in as_completed(futures):
-            try:
-                return fut.result()
-            except Exception as e:
-                last_err = str(e)
-                print(f"Gemini error ({futures[fut]}):", last_err)
 
-    if not image_data_url:
+    for m_name in models:
+        url = f"https://{api_host}/v1beta/models/{m_name}:generateContent?key={urllib.parse.quote(api_key)}"
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
         try:
-            backup_host = ".".join(["text", "pollinations", "ai"])
-            q_url = f"https://{backup_host}/" + urllib.parse.quote(f"{sys_inst}\n{prompt_text}")
-            ans = fetch_url(q_url, timeout=8).strip()
-            if ans:
-                return ans
-        except Exception:
-            pass
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                cands = data.get("candidates") or []
+                if cands:
+                    p_list = cands[0].get("content", {}).get("parts") or []
+                    if p_list and p_list[0].get("text"):
+                        return p_list[0]["text"].strip()
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            last_err = f"HTTP {e.code} ({m_name}): {err_body[:140]}"
+            print(last_err)
+            if e.code in (400, 401, 403):
+                break
+        except Exception as e:
+            last_err = f"{m_name}: {str(e)}"
+            print(last_err)
 
-    return f"AI Error: {last_err or 'Server busy, please try again.'}"
+    return f"AI Error: {last_err}"
 
 def save_msg(user_key, sid, title, sender, msg, vid_id=None, vid_title=None):
     with db() as c:
@@ -423,6 +393,27 @@ def api_open_url():
         return jsonify({"success": True, "url": url})
     return jsonify({"error": "Invalid URL"}), 400
 
+@app.route("/api/web-search", methods=["POST"])
+def api_web_search():
+    data = request.get_json(silent=True) or {}
+    q = str(data.get("query", "")).strip()
+    if not q:
+        return jsonify({"results": []})
+    try:
+        ddg_host = ".".join(["html", "duckduckgo", "com"])
+        html = fetch_url(f"https://{ddg_host}/html/?q=" + urllib.parse.quote(q), timeout=5)
+        items = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', html, re.S)
+        results = []
+        for href, title, snip in items[:6]:
+            clean_t = re.sub(r"<.*?>", "", title).strip()
+            clean_s = re.sub(r"<.*?>", "", snip).strip()
+            if "uddg=" in href:
+                href = urllib.parse.unquote(href.split("uddg=")[1].split("&")[0])
+            results.append({"title": clean_t, "url": href, "snippet": clean_s})
+        return jsonify({"results": results})
+    except Exception as e:
+        return jsonify({"error": str(e), "results": []})
+
 @app.route("/api/chat", methods=["POST"])
 def chat():
     try:
@@ -490,18 +481,8 @@ def chat():
         title = display_user_msg[:36] + ("..." if len(display_user_msg) > 36 else "")
         save_msg(user_key, sid, title, "user", display_user_msg)
 
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            f_ai = pool.submit(ask_gemini, msg, lang, image_data)
-            f_yt = pool.submit(search_youtube, msg)
-            try:
-                reply_text = f_ai.result(timeout=28)
-            except Exception:
-                reply_text = "AI took too long to respond. Please try again!"
-            try:
-                video = f_yt.result(timeout=4)
-            except Exception:
-                video = None
+        reply_text = ask_gemini(msg, lang, image_data)
+        video = search_youtube(msg)
 
         vid_id = video.get("id") if video else None
         vid_title = video.get("title") if video else None
