@@ -1,16 +1,11 @@
 {
-  "name": "Dhruvin AI Assistant",
+  "name": "DHRUVIN AI SMART ASSISTANT",
   "short_name": "Dhruvin AI",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#121216",
   "theme_color": "#121216",
   "icons": [
-    {
-      "src": "logo.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
     {
       "src": "logo.png",
       "sizes": "512x512",

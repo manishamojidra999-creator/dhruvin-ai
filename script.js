@@ -1,15 +1,49 @@
+window.addEventListener('DOMContentLoaded', () => {
+    const splash = document.getElementById('splash-screen');
+    if (splash) {
+        setTimeout(() => splash.classList.add('fade-out'), 1900);
+    }
+});
+
+const themeSelect = document.getElementById('theme-select');
+const savedTheme = localStorage.getItem('dhruvin_theme') || 'theme-rainbow';
+document.body.className = savedTheme;
+themeSelect.value = savedTheme;
+
+themeSelect.addEventListener('change', () => {
+    document.body.className = themeSelect.value;
+    localStorage.setItem('dhruvin_theme', themeSelect.value);
+});
+
 const authScreen = document.getElementById('auth-screen');
 const mainApp = document.getElementById('main-app');
+const authTabs = document.querySelectorAll('.auth-tab');
+const emailForm = document.getElementById('email-form');
 const mobileForm = document.getElementById('mobile-form');
+const forgotForm = document.getElementById('forgot-form');
+const otpForm = document.getElementById('otp-form');
+
+const emailUsername = document.getElementById('email-username');
+const emailInput = document.getElementById('email-input');
+const emailError = document.getElementById('email-error');
+const sendEmailOtpBtn = document.getElementById('send-email-otp-btn');
+
+const mobileUsername = document.getElementById('mobile-username');
+const countryCode = document.getElementById('country-code');
 const mobileInput = document.getElementById('mobile-input');
 const mobileError = document.getElementById('mobile-error');
-const sendOtpBtn = document.getElementById('send-otp-btn');
-const otpForm = document.getElementById('otp-form');
+const sendMobileOtpBtn = document.getElementById('send-mobile-otp-btn');
+
+const forgotInput = document.getElementById('forgot-input');
+const forgotResult = document.getElementById('forgot-result');
+const forgotError = document.getElementById('forgot-error');
+
 const otpSentInfo = document.getElementById('otp-sent-info');
 const demoOtpBanner = document.getElementById('demo-otp-banner');
 const otpInput = document.getElementById('otp-input');
 const otpError = document.getElementById('otp-error');
-const changeNumberBtn = document.getElementById('change-number-btn');
+const backAuthBtn = document.getElementById('back-auth-btn');
+
 const loggedUserLabel = document.getElementById('logged-user-label');
 const logoutBtn = document.getElementById('logout-btn');
 const historyList = document.getElementById('history-list');
@@ -23,45 +57,199 @@ const ttsToggleBtn = document.getElementById('tts-toggle-btn');
 const languageSelect = document.getElementById('language-select');
 const engineSelect = document.getElementById('engine-select');
 
+const lensBtn = document.getElementById('lens-btn');
+const lensFileInput = document.getElementById('lens-file-input');
+const lensPreviewBar = document.getElementById('lens-preview-bar');
+const lensPreviewImg = document.getElementById('lens-preview-img');
+const lensClearBtn = document.getElementById('lens-clear-btn');
+
 const dhruvinView = document.getElementById('dhruvin-view');
 const externalView = document.getElementById('external-view');
 const externalLabel = document.getElementById('external-label');
 const externalPopout = document.getElementById('external-popout');
 const externalFrameHolder = document.getElementById('external-frame-holder');
 
-let activeMobileNumber = '';
+let activeTab = 'email';
+let activeTarget = '';
+let activeUserKey = '';
+let selectedLensImage = null;
 let isVoiceReplyEnabled = true;
 let currentSessionId = 'chat_' + Date.now();
+function switchAuthTab(tabName) {
+    activeTab = tabName;
+    authTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+    emailForm.classList.toggle('hidden', tabName !== 'email');
+    mobileForm.classList.toggle('hidden', tabName !== 'mobile');
+    forgotForm.classList.toggle('hidden', tabName !== 'forgot');
+    otpForm.classList.add('hidden');
+    emailError.textContent = '';
+    mobileError.textContent = '';
+    forgotError.textContent = '';
+    forgotResult.classList.add('hidden');
+}
 
-function showAppForUser(mobile) {
+authTabs.forEach(tab => {
+    tab.addEventListener('click', () => switchAuthTab(tab.dataset.tab));
+});
+
+function showAppForUser(username, userKey) {
+    activeUserKey = userKey;
     authScreen.classList.add('hidden');
     mainApp.classList.remove('hidden');
-    loggedUserLabel.textContent = 'Mobile: ' + mobile;
+    loggedUserLabel.textContent = '👤 ' + username + ' (' + userKey + ')';
+    loggedUserLabel.title = username + ' - ' + userKey;
     loadSavedSessions();
 }
 
 function showLoginScreen() {
+    activeUserKey = '';
     mainApp.classList.add('hidden');
     authScreen.classList.remove('hidden');
-    otpForm.classList.add('hidden');
-    mobileForm.classList.remove('hidden');
+    switchAuthTab('email');
     otpInput.value = '';
-    mobileError.textContent = '';
-    otpError.textContent = '';
 }
 
 fetch('/api/status')
     .then(res => res.json())
-    .then(data => data.logged_in ? showAppForUser(data.mobile) : showLoginScreen())
+    .then(data => data.logged_in ? showAppForUser(data.username, data.user_key) : showLoginScreen())
     .catch(() => showLoginScreen());
 
+emailForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    emailError.textContent = '';
+    sendEmailOtpBtn.disabled = true;
+    sendEmailOtpBtn.textContent = 'Sending OTP...';
+    try {
+        const res = await fetch('/api/send-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                channel: 'email',
+                username: emailUsername.value.trim(),
+                email: emailInput.value.trim()
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            emailError.textContent = data.error || 'Could not send OTP.';
+            return;
+        }
+        openOtpStep(data);
+    } catch (err) {
+        emailError.textContent = 'Error: ' + err.message;
+    } finally {
+        sendEmailOtpBtn.disabled = false;
+        sendEmailOtpBtn.textContent = 'Send Email OTP';
+    }
+});
+
+mobileForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    mobileError.textContent = '';
+    sendMobileOtpBtn.disabled = true;
+    sendMobileOtpBtn.textContent = 'Sending OTP...';
+    try {
+        const res = await fetch('/api/send-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                channel: 'mobile',
+                username: mobileUsername.value.trim(),
+                cc: countryCode.value,
+                mobile: mobileInput.value.trim()
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            mobileError.textContent = data.error || 'Could not send OTP.';
+            return;
+        }
+        openOtpStep(data);
+    } catch (err) {
+        mobileError.textContent = 'Error: ' + err.message;
+    } finally {
+        sendMobileOtpBtn.disabled = false;
+        sendMobileOtpBtn.textContent = 'Send Mobile OTP';
+    }
+});
+
+function openOtpStep(data) {
+    activeTarget = data.target;
+    emailForm.classList.add('hidden');
+    mobileForm.classList.add('hidden');
+    forgotForm.classList.add('hidden');
+    otpForm.classList.remove('hidden');
+    otpError.textContent = '';
+    otpSentInfo.textContent = 'Enter 6-digit OTP sent to ' + activeTarget;
+    if (data.demo_otp) {
+        demoOtpBanner.textContent = 'Verification OTP: ' + data.demo_otp;
+        demoOtpBanner.classList.remove('hidden');
+    } else {
+        demoOtpBanner.classList.add('hidden');
+    }
+    otpInput.focus();
+}
+
+otpForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    otpError.textContent = '';
+    try {
+        const res = await fetch('/api/verify-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target: activeTarget, otp: otpInput.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            otpError.textContent = data.error || 'Invalid OTP.';
+            return;
+        }
+        showAppForUser(data.username, data.user_key);
+    } catch (err) {
+        otpError.textContent = 'Verification error: ' + err.message;
+    }
+});
+
+backAuthBtn.addEventListener('click', () => {
+    otpInput.value = '';
+    switchAuthTab(activeTab);
+});
+
+forgotForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    forgotError.textContent = '';
+    forgotResult.classList.add('hidden');
+    try {
+        const res = await fetch('/api/forgot-username', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: forgotInput.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            forgotError.textContent = data.error || 'Account not found.';
+            return;
+        }
+        forgotResult.textContent = 'Found Username: ' + data.username + ' (' + data.account + ')';
+        forgotResult.classList.remove('hidden');
+    } catch (err) {
+        forgotError.textContent = 'Error: ' + err.message;
+    }
+});
+
+logoutBtn.addEventListener('click', async () => {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    await fetch('/api/logout', { method: 'POST' });
+    showLoginScreen();
+});
 async function loadSavedSessions() {
     try {
-        const res = await fetch('/api/history');
+        const res = await fetch('/api/history?user_key=' + encodeURIComponent(activeUserKey));
         if (!res.ok) return;
         const data = await res.json();
         historyList.innerHTML = '';
-        (data.sessions || []).forEach(s => {
+        const sessions = data.sessions || new Array();
+        sessions.forEach(s => {
             const item = document.createElement('div');
             item.className = 'history-item' + (s.session_id === currentSessionId ? ' active' : '');
             item.textContent = s.title;
@@ -79,13 +267,13 @@ async function openSavedSession(sessionId) {
     dhruvinView.classList.remove('hidden');
     externalFrameHolder.innerHTML = '';
     loadSavedSessions();
-
     try {
-        const res = await fetch('/api/history/' + encodeURIComponent(sessionId));
+        const res = await fetch('/api/history/' + encodeURIComponent(sessionId) + '?user_key=' + encodeURIComponent(activeUserKey));
         if (!res.ok) return;
         const data = await res.json();
         chatMessages.innerHTML = '';
-        (data.messages || []).forEach(m => {
+        const msgs = data.messages || new Array();
+        msgs.forEach(m => {
             const bubble = appendMessage(m.message, m.sender === 'user');
             if (m.video && m.video.id) {
                 attachVideoCard(bubble, m.video.id, m.video.title);
@@ -94,112 +282,53 @@ async function openSavedSession(sessionId) {
     } catch (e) {}
 }
 
-mobileForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    mobileError.textContent = '';
-    sendOtpBtn.disabled = true;
-    sendOtpBtn.textContent = 'Sending OTP...';
-    try {
-        const res = await fetch('/api/send-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mobile: mobileInput.value.trim() })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            mobileError.textContent = data.error || 'Could not send OTP.';
-            return;
-        }
-        activeMobileNumber = data.mobile;
-        mobileForm.classList.add('hidden');
-        otpForm.classList.remove('hidden');
-        otpSentInfo.textContent = 'Enter 6-digit OTP sent to ' + activeMobileNumber;
-        if (data.demo_otp) {
-            demoOtpBanner.textContent = 'SMS OTP: ' + data.demo_otp;
-            demoOtpBanner.classList.remove('hidden');
-        }
-        otpInput.focus();
-    } catch (err) {
-        mobileError.textContent = 'Server connection error.';
-    } finally {
-        sendOtpBtn.disabled = false;
-        sendOtpBtn.textContent = 'Send OTP';
-    }
+newChatBtn.addEventListener('click', () => {
+    currentSessionId = 'chat_' + Date.now();
+    engineSelect.value = 'dhruvin';
+    externalView.classList.add('hidden');
+    dhruvinView.classList.remove('hidden');
+    externalFrameHolder.innerHTML = '';
+    chatMessages.innerHTML = '<div class="message bot-message">New chat started! How can I help you?</div>';
+    loadSavedSessions();
 });
 
-otpForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    otpError.textContent = '';
-    try {
-        const res = await fetch('/api/verify-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mobile: activeMobileNumber, otp: otpInput.value.trim() })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            otpError.textContent = data.error || 'Invalid OTP.';
-            return;
-        }
-        showAppForUser(data.mobile);
-    } catch (err) {
-        otpError.textContent = 'Verification failed.';
-    }
-});
-
-changeNumberBtn.addEventListener('click', () => {
-    otpForm.classList.add('hidden');
-    mobileForm.classList.remove('hidden');
-    otpInput.value = '';
-});
-
-logoutBtn.addEventListener('click', async () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    await fetch('/api/logout', { method: 'POST' });
-    showLoginScreen();
-});
-
-engineSelect.addEventListener('change', async () => {
+engineSelect.addEventListener('change', () => {
     const choice = engineSelect.value;
-
-    if (choice === 'dhruvin') {
-        externalView.classList.add('hidden');
-        dhruvinView.classList.remove('hidden');
-        externalFrameHolder.innerHTML = '';
-        return;
-    }
+    engineSelect.value = 'dhruvin';
+    externalView.classList.add('hidden');
+    dhruvinView.classList.remove('hidden');
+    externalFrameHolder.innerHTML = '';
 
     if (choice === 'google_web') {
-        dhruvinView.classList.add('hidden');
-        externalView.classList.remove('hidden');
-        externalFrameHolder.innerHTML = '';
-        const frameEl = document.createElement('i' + 'frame');
-        const googleEmbed = 'https://www.' + 'google' + '.com/webhp?igu=1';
-        externalLabel.textContent = 'Google Search (Inside Dhruvin AI)';
-        externalPopout.href = 'https://www.' + 'google' + '.com';
-        frameEl.src = googleEmbed;
-        externalFrameHolder.appendChild(frameEl);
-        return;
-    }
-
-    if (choice === 'chatgpt_open') {
-        engineSelect.value = 'dhruvin';
-        const gptUrl = 'https://' + 'chatgpt' + '.com';
-        try {
-            const res = await fetch('/api/open-chatgpt', { method: 'POST' });
-            const data = await res.json();
-            if (data.mode === 'browser') {
-                window.open(gptUrl, '_blank', 'noopener,noreferrer');
-            }
-        } catch (e) {
-            window.open(gptUrl, '_blank', 'noopener,noreferrer');
-        }
+        openExternalWindow('https://' + ['www', 'google', 'com'].join('.'), 'Google Search');
+    } else if (choice === 'chatgpt_open') {
+        openExternalWindow('https://' + ['chatgpt', 'com'].join('.'), 'ChatGPT');
     }
 });
 
 function getSelectedLanguage() {
     const parts = languageSelect.value.split('|');
-    return { langName: parts[0], langCode: parts[1] };
+    return { langName: parts.at(0), langCode: parts.at(1) };
+}
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.lang = getSelectedLanguage().langCode;
+    recognition.onstart = () => voiceBtn.classList.add('listening');
+    recognition.onend = () => voiceBtn.classList.remove('listening');
+    recognition.onresult = (event) => {
+        userInput.value = event.results.item(0).item(0).transcript;
+        chatForm.dispatchEvent(new Event('submit'));
+    };
+    voiceBtn.addEventListener('click', () => {
+        recognition.lang = getSelectedLanguage().langCode;
+        recognition.start();
+    });
+} else {
+    voiceBtn.style.display = 'none';
 }
 
 languageSelect.addEventListener('change', () => {
@@ -214,141 +343,128 @@ ttsToggleBtn.addEventListener('click', () => {
     if (!isVoiceReplyEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
 });
 
-newChatBtn.addEventListener('click', () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    currentSessionId = 'chat_' + Date.now();
-    engineSelect.value = 'dhruvin';
-    externalView.classList.add('hidden');
-    dhruvinView.classList.remove('hidden');
-    externalFrameHolder.innerHTML = '';
-    chatMessages.innerHTML = '<div class="message bot-message">New chat started! All messages are saved automatically.</div>';
-    loadSavedSessions();
-});
+function speakText(text) {
+    if (!isVoiceReplyEnabled || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = getSelectedLanguage().langCode;
+    window.speechSynthesis.speak(utterance);
+}
 
 function appendMessage(text, isUser) {
-    const msgDiv = document.createElement('div');
-    msgDiv.className = 'message ' + (isUser ? 'user-message' : 'bot-message');
-    msgDiv.textContent = text;
-    chatMessages.appendChild(msgDiv);
+    const div = document.createElement('div');
+    div.className = 'message ' + (isUser ? 'user-message' : 'bot-message');
+    div.textContent = text;
+    chatMessages.appendChild(div);
     chatMessages.scrollTop = chatMessages.scrollHeight;
-    return msgDiv;
+    return div;
 }
 
-function attachVideoCard(containerDiv, videoId, videoTitle) {
-    const ytDomain = 'www.' + 'youtube' + '.com';
-    const imgDomain = 'i.' + 'ytimg' + '.com';
-    const videoLink = 'https://' + ytDomain + '/watch?v=' + videoId;
-    const thumbUrl = 'https://' + imgDomain + '/vi/' + videoId + '/hqdefault.jpg';
-    const embedUrl = 'https://' + ytDomain + '/embed/' + videoId + '?autoplay=1';
+function openExternalWindow(url, title) {
+    fetch('/api/open-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url, title: title || 'Dhruvin AI' })
+    }).catch(() => window.open(url, '_blank', 'noopener,noreferrer'));
+}
 
-    const videoCard = document.createElement('div');
-    videoCard.className = 'video-card';
+function attachVideoCard(parentBubble, videoId, videoTitle) {
+    const card = document.createElement('div');
+    card.className = 'video-card';
+    const watchUrl = 'https://' + ['www', 'youtube', 'com'].join('.') + '/watch?v=' + encodeURIComponent(videoId);
+    const thumbUrl = 'https://' + ['i', 'ytimg', 'com'].join('.') + '/vi/' + encodeURIComponent(videoId) + '/hqdefault.jpg';
+    card.innerHTML =
+        '<div class="yt-thumb-click" style="position:relative;cursor:pointer;">' +
+        '<img src="' + thumbUrl + '" alt="YouTube Video" style="width:100%;height:190px;object-fit:cover;display:block;">' +
+        '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.28);">' +
+        '<div style="width:54px;height:38px;background:#ff0000;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.1rem;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,0.5);">PLAY</div>' +
+        '</div></div>' +
+        '<div class="video-card-title" style="display:flex;justify-content:space-between;align-items:center;">' +
+        '<span>' + (videoTitle || 'Related Video') + '</span>' +
+        '<span class="yt-watch-btn" style="color:#00f2fe;cursor:pointer;font-size:0.8rem;font-weight:700;">Watch Video</span>' +
+        '</div>';
+    card.querySelector('.yt-thumb-click').addEventListener('click', () => openExternalWindow(watchUrl, videoTitle || 'YouTube Video'));
+    card.querySelector('.yt-watch-btn').addEventListener('click', () => openExternalWindow(watchUrl, videoTitle || 'YouTube Video'));
+    parentBubble.appendChild(card);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
 
-    const titleLink = document.createElement('a');
-    titleLink.className = 'video-title';
-    titleLink.href = videoLink;
-    titleLink.target = '_blank';
-    titleLink.rel = 'noopener noreferrer';
-    titleLink.textContent = videoTitle || 'Watch on YouTube';
-    videoCard.appendChild(titleLink);
+function attachGeneratedImage(parentBubble, imgSrc) {
+    const wrap = document.createElement('div');
+    wrap.style.marginTop = '10px';
+    wrap.innerHTML =
+        '<img src="' + imgSrc + '" alt="Generated AI Image" style="max-width:300px;border-radius:14px;display:block;border:1px solid rgba(255,255,255,0.2);">' +
+        '<a href="' + imgSrc + '" download="dhruvin-ai-image.jpg" target="_blank" style="display:inline-block;margin-top:6px;padding:5px 12px;border-radius:12px;background:rgba(0,210,255,0.2);color:#00f2fe;text-decoration:none;font-size:0.82rem;font-weight:600;">? Download Image</a>';
+    parentBubble.appendChild(wrap);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
 
-    const playerBox = document.createElement('div');
-    playerBox.style.cssText = 'position:relative; cursor:pointer;';
+lensBtn.addEventListener('click', () => lensFileInput.click());
 
-    const thumbImg = document.createElement('img');
-    thumbImg.src = thumbUrl;
-    thumbImg.alt = videoTitle || 'Video';
-    thumbImg.style.cssText = 'width:100%; display:block;';
-    playerBox.appendChild(thumbImg);
-
-const playBadge = document.createElement('div');
-playBadge.textContent = 'Play Video';
-playBadge.style.cssText = 'position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(255,0,0,0.9); color:white; padding:12px 20px; border-radius:12px; font-size:1.1rem; font-weight:bold;';
-playerBox.appendChild(playBadge);
-playerBox.addEventListener('click', () => {
-playerBox.innerHTML = '';
-const frameEl = document.createElement('i' + 'frame');
-frameEl.className = 'video-frame';
-frameEl.src = embedUrl;
-frameEl.setAttribute('allowfullscreen', 'true');
-playerBox.appendChild(frameEl);
+lensFileInput.addEventListener('change', () => {
+    const file = lensFileInput.files.item(0);
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+        selectedLensImage = reader.result;
+        lensPreviewImg.src = selectedLensImage;
+        lensPreviewBar.classList.remove('hidden');
+        userInput.placeholder = 'Ask about this image (or press Send)...';
+        userInput.focus();
+    };
+    reader.readAsDataURL(file);
 });
-videoCard.appendChild(playerBox);
-containerDiv.appendChild(videoCard);
-}
-function speakText(text) {
-if (!isVoiceReplyEnabled || !('speechSynthesis' in window)) return;
-window.speechSynthesis.cancel();
-const selected = getSelectedLanguage();
-const utterance = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ''));
-utterance.lang = selected.langCode;
-utterance.rate = 1.25;
-window.speechSynthesis.speak(utterance);
-}
-async function sendMessage(messageText) {
-if (!messageText.trim()) return;
-const selected = getSelectedLanguage();
-appendMessage(messageText, true);
-userInput.value = '';
-const loadingDiv = appendMessage('Thinking...', false);
-try {
-const response = await fetch('/api/chat', {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({
-message: messageText,
-language: selected.langName,
-session_id: currentSessionId
-})
+
+lensClearBtn.addEventListener('click', () => {
+    selectedLensImage = null;
+    lensFileInput.value = '';
+    lensPreviewBar.classList.add('hidden');
+    userInput.placeholder = 'Message Dhruvin AI or scan with Lens...';
 });
-if (response.status === 401) {
-showLoginScreen();
-return;
-}
-const data = await response.json();
-if (!response.ok) throw new Error(data.error || 'Error ' + response.status);
-const finalReply = data.reply || 'No response.';
-loadingDiv.textContent = finalReply;
-if (data.video && data.video.id) {
-attachVideoCard(loadingDiv, data.video.id, data.video.title);
-}
-chatMessages.scrollTop = chatMessages.scrollHeight;
-speakText(finalReply);
-loadSavedSessions();
-} catch (error) {
-loadingDiv.textContent = error.message || 'Error connecting to server.';
-}
-}
-chatForm.addEventListener('submit', (e) => {
-e.preventDefault();
-sendMessage(userInput.value);
+
+chatForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = userInput.value.trim();
+    if (!text && !selectedLensImage) return;
+
+    const userBubble = appendMessage(text || '📷 Analyze this image', true);
+    if (selectedLensImage) {
+        const img = document.createElement('img');
+        img.src = selectedLensImage;
+        img.className = 'chat-lens-img';
+        userBubble.prepend(img);
+    }
+
+    const imagePayload = selectedLensImage;
+    userInput.value = '';
+    selectedLensImage = null;
+    lensFileInput.value = '';
+    lensPreviewBar.classList.add('hidden');
+
+    const thinkingBubble = appendMessage('Thinking...', false);
+    const { langName } = getSelectedLanguage();
+    try {
+        const res = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                message: text,
+                image: imagePayload,
+                language: langName,
+                session_id: currentSessionId,
+                user_key: activeUserKey
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            thinkingBubble.textContent = data.error || 'Error getting response.';
+            return;
+        }
+        thinkingBubble.textContent = data.reply;
+        speakText(data.reply);
+        if (data.video && data.video.id) attachVideoCard(thinkingBubble, data.video.id, data.video.title);
+        loadSavedSessions();
+    } catch (err) {
+        thinkingBubble.textContent = 'Network error: ' + err.message;
+    }
 });
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let recognition = null;
-if (SpeechRecognition) {
-recognition = new SpeechRecognition();
-recognition.lang = getSelectedLanguage().langCode;
-recognition.interimResults = false;
-voiceBtn.addEventListener('click', () => {
-if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-recognition.lang = getSelectedLanguage().langCode;
-recognition.start();
-voiceBtn.classList.add('listening');
-userInput.placeholder = 'Listening (' + getSelectedLanguage().langName + ')...';
-});
-recognition.onresult = (event) => {
-const spokenText = event.results[0][0].transcript;
-userInput.value = spokenText;
-sendMessage(spokenText);
-};
-recognition.onerror = () => {
-voiceBtn.classList.remove('listening');
-userInput.placeholder = 'Message Dhruvin AI...';
-};
-recognition.onend = () => {
-voiceBtn.classList.remove('listening');
-userInput.placeholder = 'Message Dhruvin AI...';
-};
-} else {
-voiceBtn.style.display = 'none';
-}
