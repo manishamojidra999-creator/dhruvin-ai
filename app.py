@@ -199,6 +199,32 @@ def generate_ai_image(prompt):
     img_host = ".".join(["image", "pollinations", "ai"])
     return f"https://{img_host}/prompt/{clean_p}?width=768&height=768&nologo=true", None
 
+_LIVE_REST_MODELS = []
+
+def fetch_live_gemini_models(api_key, api_host):
+    global _LIVE_REST_MODELS
+    if _LIVE_REST_MODELS:
+        return _LIVE_REST_MODELS
+    try:
+        u = f"https://{api_host}/v1beta/models?key={urllib.parse.quote(api_key)}"
+        data = json.loads(fetch_url(u, timeout=5))
+        skip = ("image", "tts", "audio", "embedding", "robotics", "computer", "deep-research", "veo", "imagen", "gemma")
+        flash, others = [], []
+        for m in data.get("models") or []:
+            name = str(m.get("name", "")).replace("models/", "")
+            methods = m.get("supportedGenerationMethods") or []
+            if "gemini" in name.lower() and "generateContent" in methods and not any(s in name.lower() for s in skip):
+                (flash if "flash" in name.lower() else others).append(name)
+        flash.sort(reverse=True)
+        others.sort(reverse=True)
+        found = flash + others
+        if found:
+            _LIVE_REST_MODELS = found[:4]
+            return _LIVE_REST_MODELS
+    except Exception as e:
+        print("Live model lookup error:", e)
+    return ["gemini-3.5-flash", "gemini-3.0-flash", "gemini-flash-latest"]
+
 def ask_gemini(msg, lang, image_data_url=None):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -215,7 +241,7 @@ def ask_gemini(msg, lang, image_data_url=None):
 
     payload = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
     api_host = ".".join(["generativelanguage", "googleapis", "com"])
-    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash"]
+    models = fetch_live_gemini_models(api_key, api_host)
     last_err = ""
 
     for m_name in models:
