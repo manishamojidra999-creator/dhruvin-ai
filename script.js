@@ -361,11 +361,22 @@ function appendMessage(text, isUser) {
 }
 
 function openExternalWindow(url, title) {
-    fetch('/api/open-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url, title: title || 'Dhruvin AI' })
-    }).catch(() => window.open(url, '_blank', 'noopener,noreferrer'));
+    const isLocalDesktop = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+    if (isLocalDesktop) {
+        fetch('/api/open-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: url, title: title || 'Dhruvin AI' })
+        }).catch(() => {});
+        return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
 }
 
 function attachVideoCard(parentBubble, videoId, videoTitle) {
