@@ -1,18 +1,18 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="background:#090a0f;">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DHRUVIN AI SMART ASSISTANT</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="logo.png">
-    <link rel="apple-touch-icon" href="logo.png">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#121216">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2">
+            <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
-<body class="theme-rainbow">
+<body class="theme-rainbow" style="background:#090a0f;">
+
+    <!-- Splash Screen -->
     <div id="splash-screen" class="splash-screen">
         <div class="splash-content">
             <img src="logo.png" alt="Dhruvin AI Crown Logo" class="splash-logo">
@@ -21,11 +21,20 @@
             <div class="splash-loader"><div class="splash-bar"></div></div>
         </div>
     </div>
+    <script>
+        setTimeout(function() {
+            var s = document.getElementById('splash-screen');
+            if (s) { s.classList.add('fade-out'); s.style.display = 'none'; }
+        }, 1500);
+    </script>
 
+    <!-- Top-Left Theme Switcher -->
     <div class="theme-switcher-bar">
-        <label for="theme-select">🎨</label>
-        <select id="theme-select" class="theme-select" title="Change Background Color">
+        <span>🎨</span>
+        <select id="theme-select" class="theme-select" title="Change Background" onchange="document.body.className=this.value;localStorage.setItem('dhruvin_theme',this.value);">
             <option value="theme-rainbow">🌈 All Colors (Rainbow)</option>
+            <option value="theme-white">⚪ Pure White</option>
+            <option value="theme-black">⚫ Pure Black</option>
             <option value="theme-cyberpunk">⚡ Cyberpunk Neon</option>
             <option value="theme-sunset">🌅 Sunset Aurora</option>
             <option value="theme-space">🌌 Deep Space</option>
@@ -35,96 +44,126 @@
         </select>
     </div>
 
+    <!-- Login & OTP Verification Screen -->
     <div id="auth-screen" class="auth-overlay">
         <div class="auth-card">
             <img src="logo.png" alt="Dhruvin AI Logo" class="auth-logo">
             <h2>DHRUVIN AI</h2>
-            <p class="auth-subtitle">Smart Assistant Login & OTP Verification</p>
+            <p class="auth-subtitle">Smart Assistant Login &amp; OTP Verification</p>
 
             <div class="auth-tabs">
-                <button type="button" class="auth-tab active" data-tab="email">✉️ Email</button>
-                <button type="button" class="auth-tab" data-tab="mobile">📱 Mobile No</button>
-                <button type="button" class="auth-tab" data-tab="forgot">🔍 Forgot User</button>
+                <button type="button" class="auth-tab active" data-tab="email" onclick="directSwitchTab('email', this)">✉ Email</button>
+                <button type="button" class="auth-tab" data-tab="mobile" onclick="directSwitchTab('mobile', this)">📱 Mobile No</button>
+                <button type="button" class="auth-tab" data-tab="forgot" onclick="directSwitchTab('forgot', this)">🔍 Forgot User</button>
             </div>
+            <script>
+                function directSwitchTab(tabName, btnEl) {
+                    document.querySelectorAll('.auth-tab').forEach(function(b) { b.classList.remove('active'); });
+                    if (btnEl) btnEl.classList.add('active');
+                    ['email-form', 'mobile-form', 'forgot-form', 'otp-form'].forEach(function(id) {
+                        var el = document.getElementById(id);
+                        if (el) el.classList.add('hidden');
+                    });
+                    var targetForm = document.getElementById(tabName + '-form');
+                    if (targetForm) targetForm.classList.remove('hidden');
+                }
+            </script>
 
+            <!-- Email Login Form -->
             <form id="email-form" class="auth-form">
-                <input type="text" id="email-username" placeholder="Your Name / Username (for new users)" autocomplete="name">
+                <input type="text" id="email-username" placeholder="Your Name / Username (for new users)">
                 <div class="input-group">
-                    <span class="input-prefix">✉️</span>
-                    <input type="email" id="email-input" placeholder="Enter your email address" required autocomplete="email">
+                    <span class="input-prefix">✉</span>
+                    <input type="email" id="email-input" placeholder="Enter your email address" required>
                 </div>
                 <div id="email-error" class="auth-error"></div>
                 <button type="submit" id="send-email-otp-btn" class="auth-submit-btn">Send Email OTP</button>
             </form>
 
+            <!-- Mobile No Login Form -->
             <form id="mobile-form" class="auth-form hidden">
-                <input type="text" id="mobile-username" placeholder="Your Name / Username (for new users)" autocomplete="name">
+                <input type="text" id="mobile-username" placeholder="Your Name / Username (for new users)">
                 <div class="input-group">
-                    <select id="country-code" class="cc-select" title="Country Code">
+                    <select id="country-code" class="cc-select">
                         <option value="+91">🇮🇳 +91</option>
                         <option value="+1">🇺🇸 +1</option>
                         <option value="+44">🇬🇧 +44</option>
                         <option value="+971">🇦🇪 +971</option>
                         <option value="+61">🇦🇺 +61</option>
                     </select>
-                    <input type="tel" id="mobile-input" placeholder="Enter 10-digit mobile number" maxlength="15" required autocomplete="tel">
+                    <input type="tel" id="mobile-input" placeholder="Enter 10-digit mobile number" required>
                 </div>
                 <div id="mobile-error" class="auth-error"></div>
                 <button type="submit" id="send-mobile-otp-btn" class="auth-submit-btn">Send Mobile OTP</button>
             </form>
 
+            <!-- Forgot Username Form -->
             <form id="forgot-form" class="auth-form hidden">
                 <input type="text" id="forgot-input" placeholder="Enter registered Email or Mobile No" required>
                 <div id="forgot-result" class="demo-otp-banner hidden"></div>
                 <div id="forgot-error" class="auth-error"></div>
-                <button type="submit" id="recover-btn" class="auth-submit-btn">Recover Username</button>
+                <button type="submit" class="auth-submit-btn">Recover Username</button>
             </form>
 
+            <!-- 6-Digit OTP Verification Form -->
             <form id="otp-form" class="auth-form hidden">
                 <div id="otp-sent-info" class="otp-info-box">OTP sent</div>
                 <div id="demo-otp-banner" class="demo-otp-banner hidden"></div>
-                <input type="text" id="otp-input" placeholder="Enter 6-digit OTP" maxlength="6" inputmode="numeric" required>
+                <input type="text" id="otp-input" maxlength="6" placeholder="Enter 6-digit OTP" required>
                 <div id="otp-error" class="auth-error"></div>
-                <button type="submit" id="verify-otp-btn" class="auth-submit-btn">Verify & Sign In</button>
+                <button type="submit" class="auth-submit-btn">Verify &amp; Sign In</button>
                 <button type="button" id="back-auth-btn" class="link-btn">← Go Back</button>
             </form>
         </div>
     </div>
 
+    <!-- Main Dhruvin AI App -->
     <div id="main-app" class="app-container hidden">
+        <!-- Left Sidebar -->
         <aside class="sidebar">
             <div class="sidebar-top">
-                <h1 class="brand-title">
+                <div class="brand-title">
                     <img src="logo.png" alt="Dhruvin AI Logo" class="brand-logo">
-                    Dhruvin AI
-                </h1>
-                <button id="new-chat-btn" class="new-chat-btn">+ New Chat</button>
+                    <span>Dhruvin AI</span>
+                </div>
+                <button type="button" id="new-chat-btn" class="new-chat-btn">+ New Chat</button>
+
                 <div class="history-section">
                     <div class="history-label">Saved Chats</div>
                     <div id="history-list" class="history-list"></div>
                 </div>
             </div>
+
             <div class="sidebar-footer">
                 <div>Science • Maths • History • Lens</div>
                 <div id="logged-user-label" class="user-badge">👤 User</div>
-                <button id="logout-btn" class="logout-btn">Logout</button>
+                <button type="button" id="logout-btn" class="logout-btn">Logout</button>
             </div>
         </aside>
 
+        <!-- Main Chat & Media Container -->
         <main class="chat-container">
             <header class="chat-header">
                 <div class="header-brand">
                     <img src="logo.png" alt="Logo" class="header-logo">
                     <h2>DHRUVIN AI SMART ASSISTANT</h2>
                 </div>
+
                 <div class="header-controls">
-                    <select id="engine-select" class="lang-select" title="Switch App">
+                    <select id="engine-select" class="lang-select" title="Switch Mode">
                         <option value="dhruvin">👑 Dhruvin AI (My App)</option>
+                        <option value="friends_chat">👥 Friends Chat</option>
+                        <option value="live_map">🗺️ Live Map</option>
+                        <option value="inapp_movies">🎬 In-App Movies</option>
+                        <option value="offline_kit">📴 Offline Study Kit</option>
                         <option value="google_web">🔍 Open Google Inside</option>
                         <option value="chatgpt_open">🤖 Open Real ChatGPT</option>
                     </select>
-                    <select id="language-select" class="lang-select" title="Choose Language">
+
+                    <select id="language-select" class="lang-select" title="Select Language">
                         <option value="English|en-US">🌐 English</option>
+                        <option value="Hinglish (Hindi + English)|hi-IN">🇮🇳 Hinglish (Mix)</option>
+                        <option value="Gujlish (Gujarati + English)|gu-IN">🇮🇳 Gujlish (Mix)</option>
                         <option value="Hindi|hi-IN">🇮🇳 हिन्दी (Hindi)</option>
                         <option value="Marathi|mr-IN">🇮🇳 मराठी (Marathi)</option>
                         <option value="Gujarati|gu-IN">🇮🇳 ગુજરાતી (Gujarati)</option>
@@ -133,59 +172,341 @@
                         <option value="Arabic|ar-SA">🇸🇦 العربية (Arabic)</option>
                         <option value="Chinese|zh-CN">🇨🇳 中文 (Chinese)</option>
                     </select>
-                    <button id="tts-toggle-btn" class="icon-btn" title="Toggle Voice Reply">🔊 Voice On</button>
+
+                    <button type="button" class="icon-btn" style="background:rgba(37,99,235,0.3); border-color:#3b82f6;" onclick="document.getElementById('engine-select').value='friends_chat'; document.getElementById('engine-select').dispatchEvent(new Event('change'));">👥 Friends</button>`n                    <button type="button" id="call-mode-btn" class="icon-btn" style="background:rgba(16,185,129,0.25); border-color:#10b981;" onclick="toggleHandsFreeCall()">📞 Talk Live</button>
+                    <button type="button" id="tts-toggle-btn" class="icon-btn">🔊 Voice On</button>
                 </div>
             </header>
 
+            <!-- View 1: Dhruvin AI Chat + Scan + Lens + Image Gen -->
             <div id="dhruvin-view" class="view-panel">
                 <div id="chat-messages" class="chat-messages">
-                    <div class="message bot-message" id="welcome-msg">
-                        Hello! I am DHRUVIN AI SMART ASSISTANT. Ask any question, click 📷 Dhruvin Lens to scan an image, or click 🎤 to speak!
-                    </div>
+                    <div class="message bot-message">Hello! I am DHRUVIN AI SMART ASSISTANT. Ask any question, click 🔍 to scan with camera, 📷 to upload a photo, 🎨 to generate/edit images, or 🎤 to speak!</div>
                 </div>
+
                 <div class="input-area">
-                    <div id="lens-preview-bar" class="lens-preview-bar hidden">
+                    <!-- One-Tap Student & Creator Studio Chips -->
+                    <div id="studio-quick-bar" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                        <button type="button" class="lens-chip" onclick="triggerStudioMode('homework')">📚 Homework Help</button>
+                        <button type="button" class="lens-chip" onclick="triggerStudioMode('revision')">📝 Quick Revision</button>
+                        <button type="button" class="lens-chip" onclick="triggerStudioMode('quiz')">❓ Interactive Quiz</button>
+                        <button type="button" class="lens-chip" onclick="openBookToVideo()">📖 Book-to-Video</button>
+                        <button type="button" class="lens-chip" onclick="document.getElementById('pdf-file-input').click()">📄 Read PDF</button>
+                        <button type="button" class="lens-chip" onclick="quickLocalPrompt('Mumbai Central Line local train & metro guide from Dombivli / Kalyan to Thane, Dadar, and CSMT (fast vs slow tips).')">🚆 Local Train Guide</button>
+                        <button type="button" class="lens-chip" onclick="openExamCountdown()">⏳ Exam Countdown</button>
+                        <button type="button" class="lens-chip" style="border-color:#ffd700;" onclick="showWeeklyStudyReport()">📊 Study Report</button>
+                        <button type="button" class="lens-chip" style="border-color:#38bdf8;" onclick="openLocalCivicHelper()">🏛️ Civic Helper</button>
+                    </div>
+
+                    <!-- Lens Image Preview + One-Tap Action Chips -->
+                    <div id="lens-preview-bar" class="lens-preview-bar hidden" style="display: none;">
                         <img id="lens-preview-img" src="" alt="Lens Preview">
-                        <span>📷 Dhruvin Lens Ready</span>
+                        <span>📷 Image Ready</span>
+                        <div class="lens-chips-row">
+                            <button type="button" class="lens-chip" onclick="quickLensPrompt('Solve this question step-by-step.')">🧮 Solve</button>
+                            <button type="button" class="lens-chip" onclick="quickLensPrompt('Translate all text in this image into English and Hindi.')">🌐 Translate</button>
+                            <button type="button" class="lens-chip" onclick="quickLensPrompt('Identify what is in this image and explain key facts.')">🔍 Identify</button>
+                            <button type="button" class="lens-chip" onclick="triggerGenerateOrEditImage()">🎨 Edit Photo</button>
+                        </div>
                         <button type="button" id="lens-clear-btn" class="lens-clear-btn" title="Remove Image">✕</button>
                     </div>
+
                     <form id="chat-form" class="input-wrapper">
-                        <input type="file" id="lens-file-input" accept="image/*" capture="environment" class="hidden">
-                        <button type="button" id="lens-btn" class="voice-btn" title="Dhruvin Lens (Scan Image / Camera)">📷</button>
-                        <input type="text" id="user-input" placeholder="Message Dhruvin AI or scan with Lens..." autocomplete="off">
-                        <button type="button" id="voice-btn" class="voice-btn" title="Speak">🎤</button>
-                        <button type="submit" id="send-btn" class="send-btn" title="Send">➤</button>
+                        <input type="file" id="lens-file-input" accept="image/*" class="hidden">
+                        <input type="file" id="pdf-file-input" accept=".pdf,.txt" class="hidden" onchange="handlePdfUpload(event)">
+                        <button type="button" id="scan-btn" class="voice-btn" onclick="openLensScanner()" title="Live Camera Scan">🔍</button>
+                        <button type="button" id="lens-btn" class="voice-btn" title="Upload from Gallery">📷</button>
+                        <input type="text" id="user-input" placeholder="Message Dhruvin AI or scan..." autocomplete="off">
+                        <button type="button" class="img-gen-btn" onclick="triggerGenerateOrEditImage()" title="Generate or Edit Image">🎨</button>
+                        <button type="button" id="voice-btn" class="voice-btn" title="Voice Input">🎤</button>
+                        <button type="submit" class="send-btn" title="Send">➤</button>
                     </form>
                 </div>
             </div>
 
-            <div id="external-view" class="external-panel hidden">
-                <div class="external-toolbar">
-                    <span id="external-label">?? Google Search</span>
-                    <div style="display:flex;gap:8px;">
-                        <a id="external-popout" href="https://google.com" target="_blank" rel="noopener noreferrer" class="icon-btn">? Google.com</a>
-                        <button type="button" id="back-to-chat-btn" class="icon-btn">? Back to Chat</button>
+            <!-- View 2: In-App Legal Movies Player -->
+            <div id="movies-view" class="movies-panel hidden">
+                <h3 id="inapp-movie-title" style="color: #8ab4f8; margin-bottom: 6px;">Now Playing: Sintel (Fantasy Adventure)</h3>
+                <video id="inapp-movie-player" controls controlsList="nodownload" playsinline>
+                    <source id="inapp-movie-source" src="https://googleapis.com" type="video/mp4">
+                </video>
+                <div class="movie-buttons-row">
+                    <button type="button" class="icon-btn" onclick="playInAppMovie('Sintel (Fantasy Adventure)', 'https://googleapis.com')">🐉 Sintel (Fantasy)</button>
+                    <button type="button" class="icon-btn" onclick="playInAppMovie('Tears of Steel (Sci-Fi Action)', 'https://googleapis.com')">🤖 Tears of Steel (Sci-Fi)</button>
+                    <button type="button" class="icon-btn" onclick="playInAppMovie('Big Buck Bunny (Animation)', 'https://googleapis.com')">🐰 Big Buck Bunny</button>
+                </div>
+            </div>
+
+            <!-- View 2B: Offline Emergency & Study Kit -->
+            <div id="offline-view" class="movies-panel hidden">
+                <div style="width:100%; max-width:720px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <h3 style="color:#00f2fe; margin:0;">📴 Offline Study Kit &amp; Saved Notes</h3>
+                        <button type="button" class="icon-btn" onclick="clearOfflineNotes()">🗑️ Clear Notes</button>
+                    </div>
+                    <p style="font-size:0.85rem; color:#ccc; margin-bottom:12px;">100% Zero-Internet Vault — Works even in Airplane Mode or inside Mumbai local trains.</p>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:16px;">
+                        <div style="background:rgba(255,255,255,0.08); border:1px solid #38bdf8; border-radius:12px; padding:12px;">
+                            <strong style="color:#00f2fe;">🧮 Offline Smart Calculator</strong>
+                            <input type="text" id="offline-calc-in" placeholder="e.g. (25*4) + 18 / 2" style="width:100%; margin:8px 0; padding:8px; border-radius:8px; border:1px solid #555; background:#0f172a; color:#fff;">
+                            <button type="button" class="icon-btn" style="background:#2563eb; width:100%;" onclick="runOfflineCalc()">Calculate</button>
+                            <div id="offline-calc-out" style="margin-top:6px; font-weight:700; color:#ffd700;"></div>
+                        </div>
+                        <div style="background:rgba(255,255,255,0.08); border:1px solid #ffd700; border-radius:12px; padding:12px; font-size:0.82rem; line-height:1.45;">
+                            <strong style="color:#ffd700;">📐 Quick Exam Formulas</strong><br>
+                            • (a+b)² = a² + 2ab + b²<br>
+                            • Quadratic: x = (-b ± √(b²-4ac)) / 2a<br>
+                            • Force: F = m × a | Work: W = F × d<br>
+                            • Ohm's Law: V = I × R | KE = ½mv²
+                        </div>
+                        <div style="background:rgba(255,255,255,0.08); border:1px solid #ef4444; border-radius:12px; padding:12px; font-size:0.82rem; line-height:1.45;">
+                            <strong style="color:#ff6b6b;">🆘 Maharashtra Offline SOS</strong><br>
+                            • National Emergency: <strong>112</strong><br>
+                            • Police: <strong>100</strong> | Ambulance: <strong>108</strong><br>
+                            • Railway Helpline: <strong>139</strong><br>
+                            • MahaVitaran Power: <strong>1912 / 1800-233-3435</strong>
+                        </div>
+                    </div>
+                    <div id="offline-notes-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+                </div>
+            </div>
+
+            <!-- View 2C: Friends Group Chat & Study Room -->
+            <div id="friends-view" class="view-panel hidden">
+                <div style="display:flex; flex-direction:column; gap:8px; padding:10px 16px; background:rgba(0,0,0,0.38); border-bottom:1px solid rgba(255,255,255,0.12);">
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                        <button type="button" class="icon-btn" style="background:#10b981; font-weight:700;" onclick="addNewContactPrompt()">➕ Add Contact</button>
+                        <span style="font-weight:700; color:#00f2fe;">Room:</span>
+                        <input type="text" id="friend-room-input" value="DHRUVIN-SQUAD" maxlength="24" placeholder="Group Room Code..." style="padding:6px 12px; border-radius:14px; border:1px solid rgba(255,255,255,0.25); background:rgba(255,255,255,0.1); color:#fff; font-weight:700; width:155px;">
+                        <button type="button" class="icon-btn" style="background:#2563eb;" onclick="joinFriendRoom()">Join</button>
+                        <button type="button" class="icon-btn" style="background:#f59e0b; color:#111; font-weight:700;" onclick="startQuickFriendBattle()">⚔️ Start Battle</button>
+                        <button type="button" class="icon-btn" onclick="copyFriendRoomInvite()">📋 Invite</button>
+                    </div>
+                    <div id="saved-contacts-bar" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                        <span style="font-size:0.78rem; color:#aaa;">Contacts:</span>
                     </div>
                 </div>
-                <div style="padding:20px 16px;display:flex;flex-direction:column;gap:16px;overflow-y:auto;flex:1;background:#ffffff;color:#202124;">
-                    <div style="text-align:center;font-size:2rem;font-weight:700;letter-spacing:-1px;margin-top:6px;">
-                        <span style="color:#4285f4;">G</span><span style="color:#ea4335;">o</span><span style="color:#fbbc05;">o</span><span style="color:#4285f4;">g</span><span style="color:#34a853;">l</span><span style="color:#ea4335;">e</span>
-                    </div>
-                    <form id="inapp-search-form" style="display:flex;gap:8px;max-width:620px;width:100%;margin:0 auto;">
-                        <input type="text" id="inapp-search-input" placeholder="Search Google or type a topic..." autocomplete="off" style="flex:1;padding:12px 16px;border-radius:24px;border:1px solid #dfe1e5;box-shadow:0 1px 6px rgba(32,33,36,0.12);font-size:1rem;outline:none;color:#202124;">
-                        <button type="submit" style="padding:12px 20px;border-radius:24px;border:none;background:#4285f4;color:#ffffff;font-weight:600;cursor:pointer;">Search</button>
+                <div id="friends-messages" class="chat-messages"></div>
+                <div class="input-area">
+                    <form id="friends-chat-form" class="input-wrapper" onsubmit="sendFriendMessage(event)">
+                        <input type="text" id="friends-input" placeholder="Message friends or type @ai to ask AI..." autocomplete="off">
+                        <button type="submit" class="send-btn" title="Send">➤</button>
                     </form>
-                    <div id="inapp-search-results" style="max-width:680px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:14px;"></div>
+                </div>
+            </div>
+
+            <!-- View 2D: Interactive Live Map -->
+            <div id="map-view" class="view-panel hidden">
+                <div style="display:flex; gap:8px; align-items:center; padding:10px 16px; background:rgba(0,0,0,0.4); border-bottom:1px solid rgba(255,255,255,0.12); flex-wrap:wrap;">
+                    <input type="text" id="map-search-input" placeholder="Search place (e.g. Dombivli Station, Kalyan, CSMT)..." onkeydown="if(event.key==='Enter') searchMapPlace()" style="flex:1; min-width:200px; padding:8px 14px; border-radius:16px; border:1px solid rgba(255,255,255,0.25); background:rgba(255,255,255,0.12); color:#fff; outline:none;">
+                    <button type="button" class="icon-btn" style="background:#2563eb; font-weight:700;" onclick="searchMapPlace()">🔍 Search</button>
+                    <button type="button" class="icon-btn" style="background:#10b981; font-weight:700;" onclick="locateMeOnMap()">📍 My GPS</button>
+                    <button type="button" id="map-3d-btn" class="icon-btn" style="background:#8b5cf6; font-weight:700;" onclick="toggleMap3DTilt()">🏢 3D View</button>
+                    <button type="button" class="lens-chip" onclick="jumpMapCoords(19.2183, 73.0867, 'Dombivli East Railway Station')">🚉 Dombivli</button>
+                    <button type="button" class="lens-chip" onclick="jumpMapCoords(19.2350, 73.1305, 'Kalyan Junction')">🚉 Kalyan</button>
+                    <button type="button" class="lens-chip" onclick="jumpMapCoords(18.9398, 72.8354, 'Mumbai CSMT')">🚉 CSMT</button>
+                </div>
+                <div id="map-route-banner" class="hidden" style="padding:8px 16px; background:rgba(15,23,42,0.92); border-bottom:1px solid #00f2fe; color:#00f2fe; font-size:0.88rem; font-weight:600; display:none; justify-content:space-between; align-items:center;"></div>
+                <div id="dhruvin-leaflet-map" style="flex:1; width:100%; min-height:380px; z-index:1;"></div>
+            </div>
+
+            <!-- View 3: In-App Web Search -->
+            <div id="external-view" class="external-panel hidden">
+                <div class="external-toolbar">
+                    <span id="external-label">🔍 Google Search</span>
+                    <div style="display:flex; gap:8px;">
+                        <a id="external-popout" href="https://google.com" target="_blank" rel="noopener noreferrer" class="icon-btn">↗ Google.com</a>
+                        <button type="button" id="back-to-chat-btn" class="icon-btn">← Back to Chat</button>
+                    </div>
+                </div>
+                <div id="external-frame-holder" class="external-frame-holder" style="padding:20px; overflow-y:auto;">
+                    <form id="inapp-search-form" style="display:flex; gap:8px; max-width:600px; margin:0 auto 16px auto;">
+                        <input type="text" id="inapp-search-input" placeholder="Search Google..." style="flex:1; padding:10px 14px; border-radius:20px; border:1px solid #ccc; font-size:1rem;">
+                        <button type="submit" style="padding:10px 18px; border-radius:20px; border:none; background:#1a73e8; color:#fff; font-weight:600; cursor:pointer;">Search</button>
+                    </form>
+                    <div id="inapp-search-results" style="max-width:680px; margin:0 auto; display:flex; flex-direction:column; gap:10px;"></div>
                 </div>
             </div>
         </main>
     </div>
 
-    <script src="script.js"></script>
-<script async src="https://google.com"></script>
-<script async src="https://google.com"></script>
+    <!-- Live Camera Lens Scanner Modal (Hidden at Startup) -->
+    <div id="scanner-modal" class="scanner-modal hidden" style="display: none;">
+        <video id="scanner-video" autoplay playsinline></video>
+        <div class="scan-box"><div class="scan-line"></div></div>
+        <div id="live-scan-hud" style="position:absolute; top:24px; left:16px; right:16px; background:rgba(15,23,42,0.88); border:1px solid #00f2fe; border-radius:16px; padding:12px 16px; color:#fff; font-size:0.9rem; max-height:32vh; overflow-y:auto; display:none;">
+            <strong style="color:#00f2fe;">🔴 Live Smart Lens Active:</strong> Point camera at a math problem, plant, gadget, or book page...
+        </div>
+        <div class="scanner-controls" style="flex-wrap:wrap; justify-content:center; padding:0 12px;">
+            <button type="button" class="icon-btn" onclick="closeLensScanner()">✕ Close</button>
+            <button type="button" id="live-auto-btn" class="icon-btn" style="background:#ef4444; font-weight:700;" onclick="toggleLiveAutoScan()">🔴 Live Voice Help</button>
+            <button type="button" class="scanner-shutter" onclick="captureLensScan()" title="Snap & Analyze">🔍</button>
+            <button type="button" class="icon-btn" style="background:#2563eb; font-weight:700;" onclick="scanBookToVideoNow()">📖 Book→Video</button>
+            <button type="button" class="icon-btn" onclick="flipScannerCamera()">🔄 Flip</button>
+        </div>
+        <canvas id="scanner-canvas" class="hidden"></canvas>
+    </div>
+
+    <script src="script.js?v=65"></script>
+
+    <script>
+        (function() {
+            var activeTarget = '';
+            var activeChannel = 'email';
+
+            function showOtpBox(data, channel) {
+                activeTarget = data.target;
+                activeChannel = channel;
+                ['email-form', 'mobile-form', 'forgot-form'].forEach(function(id) {
+                    var el = document.getElementById(id);
+                    if (el) el.classList.add('hidden');
+                });
+                var otpF = document.getElementById('otp-form');
+                if (otpF) otpF.classList.remove('hidden');
+                var info = document.getElementById('otp-sent-info');
+                if (info) info.textContent = 'Enter 6-digit OTP sent to ' + activeTarget;
+                var banner = document.getElementById('demo-otp-banner');
+                if (banner) {
+                    if (data.demo_otp) {
+                        banner.textContent = 'Verification OTP: ' + data.demo_otp;
+                        banner.classList.remove('hidden');
+                    } else {
+                        banner.classList.add('hidden');
+                    }
+                }
+            }
+
+            var eForm = document.getElementById('email-form');
+            if (eForm) {
+                eForm.onsubmit = async function(e) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    var errEl = document.getElementById('email-error');
+                    var btn = document.getElementById('send-email-otp-btn');
+                    errEl.textContent = '';
+                    btn.disabled = true;
+                    btn.textContent = 'Sending OTP...';
+                    try {
+                        var res = await fetch('/api/send-otp', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                channel: 'email',
+                                username: document.getElementById('email-username').value.trim(),
+                                email: document.getElementById('email-input').value.trim()
+                            })
+                        });
+                        var data = await res.json();
+                        if (!res.ok) { errEl.textContent = data.error || 'Could not send OTP.'; return false; }
+                        showOtpBox(data, 'email');
+                    } catch (err) {
+                        errEl.textContent = 'Error: ' + err.message;
+                    } finally {
+                        btn.disabled = false;
+                        btn.textContent = 'Send Email OTP';
+                    }
+                    return false;
+                };
+            }
+
+            var mForm = document.getElementById('mobile-form');
+            if (mForm) {
+                mForm.onsubmit = async function(e) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    var errEl = document.getElementById('mobile-error');
+                    var btn = document.getElementById('send-mobile-otp-btn');
+                    errEl.textContent = '';
+                    btn.disabled = true;
+                    btn.textContent = 'Sending OTP...';
+                    try {
+                        var res = await fetch('/api/send-otp', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                channel: 'mobile',
+                                username: document.getElementById('mobile-username').value.trim(),
+                                cc: document.getElementById('country-code').value,
+                                mobile: document.getElementById('mobile-input').value.trim()
+                            })
+                        });
+                        var data = await res.json();
+                        if (!res.ok) { errEl.textContent = data.error || 'Could not send OTP.'; return false; }
+                        showOtpBox(data, 'mobile');
+                    } catch (err) {
+                        errEl.textContent = 'Error: ' + err.message;
+                    } finally {
+                        btn.disabled = false;
+                        btn.textContent = 'Send Mobile OTP';
+                    }
+                    return false;
+                };
+            }
+
+            var oForm = document.getElementById('otp-form');
+            if (oForm) {
+                oForm.onsubmit = async function(e) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    var errEl = document.getElementById('otp-error');
+                    errEl.textContent = '';
+                    try {
+                        var res = await fetch('/api/verify-otp', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                target: activeTarget,
+                                otp: document.getElementById('otp-input').value.trim()
+                            })
+                        });
+                        var data = await res.json();
+                        if (!res.ok) { errEl.textContent = data.error || 'Invalid OTP.'; return false; }
+                        if (typeof window.showAppForUser === 'function') {
+                            window.showAppForUser(data.username, data.user_key);
+                        } else {
+                            document.getElementById('auth-screen').classList.add('hidden');
+                            document.getElementById('main-app').classList.remove('hidden');
+                            var lbl = document.getElementById('logged-user-label');
+                            if (lbl) lbl.textContent = '👤 ' + data.username + ' (' + data.user_key + ')';
+                        }
+                    } catch (err) {
+                        errEl.textContent = 'Verification error: ' + err.message;
+                    }
+                    return false;
+                };
+            }
+
+            var fForm = document.getElementById('forgot-form');
+            if (fForm) {
+                fForm.onsubmit = async function(e) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    var errEl = document.getElementById('forgot-error');
+                    var resEl = document.getElementById('forgot-result');
+                    errEl.textContent = '';
+                    resEl.classList.add('hidden');
+                    try {
+                        var res = await fetch('/api/forgot-username', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ query: document.getElementById('forgot-input').value.trim() })
+                        });
+                        var data = await res.json();
+                        if (!res.ok) { errEl.textContent = data.error || 'Account not found.'; return false; }
+                        resEl.textContent = 'Found Username: ' + data.username + ' (' + data.account + ')';
+                        resEl.classList.remove('hidden');
+                    } catch (err) {
+                        errEl.textContent = 'Error: ' + err.message;
+                    }
+                    return false;
+                };
+            }
+        })();
+    </script>
 </body>
 </html>
+
+
 
 
 

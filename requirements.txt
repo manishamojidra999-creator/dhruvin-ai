@@ -1,6 +1,6 @@
-flask
+﻿flask
 gunicorn
-google-genai
 python-dotenv
-pywebview
+google-genai
 pillow
+pypdf

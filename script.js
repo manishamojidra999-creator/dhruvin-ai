@@ -1,49 +1,29 @@
-﻿window.addEventListener('DOMContentLoaded', () => {
-    const splash = document.getElementById('splash-screen');
-    if (splash) {
-        setTimeout(() => splash.classList.add('fade-out'), 1900);
-    }
-});
+﻿const splashEl = document.getElementById('splash-screen');
+if (splashEl) {
+    setTimeout(() => {
+        splashEl.classList.add('fade-out');
+        splashEl.style.display = 'none';
+    }, 1400);
+}
 
 const themeSelect = document.getElementById('theme-select');
-const savedTheme = localStorage.getItem('dhruvin_theme') || 'theme-rainbow';
+let savedTheme = localStorage.getItem('dhruvin_theme') || 'theme-rainbow';
+if (savedTheme === 'theme-white') {
+    savedTheme = 'theme-rainbow';
+    localStorage.setItem('dhruvin_theme', 'theme-rainbow');
+}
+document.body.style.background = '';
 document.body.className = savedTheme;
-themeSelect.value = savedTheme;
-
-themeSelect.addEventListener('change', () => {
-    document.body.className = themeSelect.value;
-    localStorage.setItem('dhruvin_theme', themeSelect.value);
-});
+if (themeSelect) {
+    themeSelect.value = savedTheme;
+    themeSelect.addEventListener('change', () => {
+        document.body.className = themeSelect.value;
+        localStorage.setItem('dhruvin_theme', themeSelect.value);
+    });
+}
 
 const authScreen = document.getElementById('auth-screen');
 const mainApp = document.getElementById('main-app');
-const authTabs = document.querySelectorAll('.auth-tab');
-const emailForm = document.getElementById('email-form');
-const mobileForm = document.getElementById('mobile-form');
-const forgotForm = document.getElementById('forgot-form');
-const otpForm = document.getElementById('otp-form');
-
-const emailUsername = document.getElementById('email-username');
-const emailInput = document.getElementById('email-input');
-const emailError = document.getElementById('email-error');
-const sendEmailOtpBtn = document.getElementById('send-email-otp-btn');
-
-const mobileUsername = document.getElementById('mobile-username');
-const countryCode = document.getElementById('country-code');
-const mobileInput = document.getElementById('mobile-input');
-const mobileError = document.getElementById('mobile-error');
-const sendMobileOtpBtn = document.getElementById('send-mobile-otp-btn');
-
-const forgotInput = document.getElementById('forgot-input');
-const forgotResult = document.getElementById('forgot-result');
-const forgotError = document.getElementById('forgot-error');
-
-const otpSentInfo = document.getElementById('otp-sent-info');
-const demoOtpBanner = document.getElementById('demo-otp-banner');
-const otpInput = document.getElementById('otp-input');
-const otpError = document.getElementById('otp-error');
-const backAuthBtn = document.getElementById('back-auth-btn');
-
 const loggedUserLabel = document.getElementById('logged-user-label');
 const logoutBtn = document.getElementById('logout-btn');
 const historyList = document.getElementById('history-list');
@@ -65,207 +45,119 @@ const lensClearBtn = document.getElementById('lens-clear-btn');
 
 const dhruvinView = document.getElementById('dhruvin-view');
 const externalView = document.getElementById('external-view');
-const externalLabel = document.getElementById('external-label');
-const externalPopout = document.getElementById('external-popout');
-const externalFrameHolder = document.getElementById('external-frame-holder');
+const moviesView = document.getElementById('movies-view');
 
-let activeTab = 'email';
-let activeTarget = '';
 let activeUserKey = '';
 let selectedLensImage = null;
 let isVoiceReplyEnabled = true;
 let currentSessionId = 'chat_' + Date.now();
-function switchAuthTab(tabName) {
-    activeTab = tabName;
-    authTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
-    emailForm.classList.toggle('hidden', tabName !== 'email');
-    mobileForm.classList.toggle('hidden', tabName !== 'mobile');
-    forgotForm.classList.toggle('hidden', tabName !== 'forgot');
-    otpForm.classList.add('hidden');
-    emailError.textContent = '';
-    mobileError.textContent = '';
-    forgotError.textContent = '';
-    forgotResult.classList.add('hidden');
-}
+let cameraStream = null;
+let scannerFacingMode = 'environment';
+let liveScanInterval = null;
+let isLiveScanning = false;
+let isHandsFreeCallActive = false;
+let activeFriendRoom = 'DHRUVIN-SQUAD';
+let friendPollTimer = null;
+let lastFriendMsgCount = 0;
+let dhruvinMap = null;
+let dhruvinMapMarker = null;
 
-authTabs.forEach(tab => {
-    tab.addEventListener('click', () => switchAuthTab(tab.dataset.tab));
-});
-
-function showAppForUser(username, userKey) {
+window.showAppForUser = function(username, userKey) {
     activeUserKey = userKey;
-    authScreen.classList.add('hidden');
-    mainApp.classList.remove('hidden');
-    loggedUserLabel.textContent = '👤 ' + username + ' (' + userKey + ')';
-    loggedUserLabel.title = username + ' - ' + userKey;
+    if (authScreen) authScreen.classList.add('hidden');
+    if (mainApp) mainApp.classList.remove('hidden');
+    if (loggedUserLabel) loggedUserLabel.textContent = '👤 ' + username + ' (' + userKey + ')';
     loadSavedSessions();
-}
+};
 
 function showLoginScreen() {
     activeUserKey = '';
-    mainApp.classList.add('hidden');
-    authScreen.classList.remove('hidden');
-    switchAuthTab('email');
-    otpInput.value = '';
+    if (mainApp) mainApp.classList.add('hidden');
+    if (authScreen) authScreen.classList.remove('hidden');
 }
 
 fetch('/api/status')
     .then(res => res.json())
-    .then(data => data.logged_in ? showAppForUser(data.username, data.user_key) : showLoginScreen())
-    .catch(() => showLoginScreen());
+    .then(data => { if (data.logged_in) window.showAppForUser(data.username, data.user_key); })
+    .catch(() => {});
 
-emailForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    emailError.textContent = '';
-    sendEmailOtpBtn.disabled = true;
-    sendEmailOtpBtn.textContent = 'Sending OTP...';
-    try {
-        const res = await fetch('/api/send-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                channel: 'email',
-                username: emailUsername.value.trim(),
-                email: emailInput.value.trim()
-            })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            emailError.textContent = data.error || 'Could not send OTP.';
-            return;
-        }
-        openOtpStep(data);
-    } catch (err) {
-        emailError.textContent = 'Error: ' + err.message;
-    } finally {
-        sendEmailOtpBtn.disabled = false;
-        sendEmailOtpBtn.textContent = 'Send Email OTP';
-    }
-});
-
-mobileForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    mobileError.textContent = '';
-    sendMobileOtpBtn.disabled = true;
-    sendMobileOtpBtn.textContent = 'Sending OTP...';
-    try {
-        const res = await fetch('/api/send-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                channel: 'mobile',
-                username: mobileUsername.value.trim(),
-                cc: countryCode.value,
-                mobile: mobileInput.value.trim()
-            })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            mobileError.textContent = data.error || 'Could not send OTP.';
-            return;
-        }
-        openOtpStep(data);
-    } catch (err) {
-        mobileError.textContent = 'Error: ' + err.message;
-    } finally {
-        sendMobileOtpBtn.disabled = false;
-        sendMobileOtpBtn.textContent = 'Send Mobile OTP';
-    }
-});
-
-function openOtpStep(data) {
-    activeTarget = data.target;
-    emailForm.classList.add('hidden');
-    mobileForm.classList.add('hidden');
-    forgotForm.classList.add('hidden');
-    otpForm.classList.remove('hidden');
-    otpError.textContent = '';
-    otpSentInfo.textContent = 'Enter 6-digit OTP sent to ' + activeTarget;
-    if (data.demo_otp) {
-        demoOtpBanner.textContent = 'Verification OTP: ' + data.demo_otp;
-        demoOtpBanner.classList.remove('hidden');
-    } else {
-        demoOtpBanner.classList.add('hidden');
-    }
-    otpInput.focus();
+if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        await fetch('/api/logout', { method: 'POST' });
+        showLoginScreen();
+    });
 }
 
-otpForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    otpError.textContent = '';
-    try {
-        const res = await fetch('/api/verify-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target: activeTarget, otp: otpInput.value.trim() })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            otpError.textContent = data.error || 'Invalid OTP.';
-            return;
-        }
-        showAppForUser(data.username, data.user_key);
-    } catch (err) {
-        otpError.textContent = 'Verification error: ' + err.message;
-    }
-});
+function hideAllViews() {
+    if (dhruvinView) dhruvinView.classList.add('hidden');
+    if (externalView) externalView.classList.add('hidden');
+    if (moviesView) moviesView.classList.add('hidden');
+    const offView = document.getElementById('offline-view');
+    if (offView) offView.classList.add('hidden');
+    const frView = document.getElementById('friends-view');
+    if (frView) frView.classList.add('hidden');
+    const mapView = document.getElementById('map-view');
+    if (mapView) mapView.classList.add('hidden');
+    stopFriendPolling();
+}
 
-backAuthBtn.addEventListener('click', () => {
-    otpInput.value = '';
-    switchAuthTab(activeTab);
-});
-
-forgotForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    forgotError.textContent = '';
-    forgotResult.classList.add('hidden');
-    try {
-        const res = await fetch('/api/forgot-username', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: forgotInput.value.trim() })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            forgotError.textContent = data.error || 'Account not found.';
-            return;
-        }
-        forgotResult.textContent = 'Found Username: ' + data.username + ' (' + data.account + ')';
-        forgotResult.classList.remove('hidden');
-    } catch (err) {
-        forgotError.textContent = 'Error: ' + err.message;
-    }
-});
-
-logoutBtn.addEventListener('click', async () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    await fetch('/api/logout', { method: 'POST' });
-    showLoginScreen();
-});
 async function loadSavedSessions() {
+    if (!activeUserKey || !historyList) return;
     try {
         const res = await fetch('/api/history?user_key=' + encodeURIComponent(activeUserKey));
         if (!res.ok) return;
         const data = await res.json();
         historyList.innerHTML = '';
-        const sessions = data.sessions || new Array();
-        sessions.forEach(s => {
+        const list = data.sessions || new Array();
+        list.forEach(s => {
             const item = document.createElement('div');
             item.className = 'history-item' + (s.session_id === currentSessionId ? ' active' : '');
-            item.textContent = s.title;
-            item.title = s.title;
+            item.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;';
+
+            const titleSpan = document.createElement('span');
+            titleSpan.textContent = s.title;
+            titleSpan.title = s.title;
+            titleSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.textContent = '🗑️';
+            delBtn.title = 'Delete this chat';
+            delBtn.style.cssText = 'background:transparent;border:none;color:#ff6b6b;cursor:pointer;font-size:0.85rem;padding:2px 4px;border-radius:6px;flex-shrink:0;';
+            delBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                deleteSavedSession(s.session_id);
+            });
+
+            item.appendChild(titleSpan);
+            item.appendChild(delBtn);
             item.addEventListener('click', () => openSavedSession(s.session_id));
             historyList.appendChild(item);
         });
     } catch (e) {}
 }
 
+async function deleteSavedSession(sessionId) {
+    if (!confirm('Delete this chat permanently?')) return;
+    try {
+        const res = await fetch('/api/history/' + encodeURIComponent(sessionId) + '?user_key=' + encodeURIComponent(activeUserKey), {
+            method: 'DELETE'
+        });
+        if (!res.ok) return;
+        if (sessionId === currentSessionId) {
+            currentSessionId = 'chat_' + Date.now();
+            chatMessages.innerHTML = '<div class="message bot-message">Chat deleted. Start a new conversation!</div>';
+        }
+        loadSavedSessions();
+    } catch (e) {}
+}
+
 async function openSavedSession(sessionId) {
     currentSessionId = sessionId;
-    engineSelect.value = 'dhruvin';
-    externalView.classList.add('hidden');
-    dhruvinView.classList.remove('hidden');
-    externalFrameHolder.innerHTML = '';
+    if (engineSelect) engineSelect.value = 'dhruvin';
+    hideAllViews();
+    if (dhruvinView) dhruvinView.classList.remove('hidden');
     loadSavedSessions();
     try {
         const res = await fetch('/api/history/' + encodeURIComponent(sessionId) + '?user_key=' + encodeURIComponent(activeUserKey));
@@ -275,56 +167,79 @@ async function openSavedSession(sessionId) {
         const msgs = data.messages || new Array();
         msgs.forEach(m => {
             const bubble = appendMessage(m.message, m.sender === 'user');
-            if (m.video && m.video.id) {
-                attachVideoCard(bubble, m.video.id, m.video.title);
-            }
+            if (m.video && m.video.id) attachVideoCard(bubble, m.video.id, m.video.title);
         });
     } catch (e) {}
 }
 
-newChatBtn.addEventListener('click', () => {
-    currentSessionId = 'chat_' + Date.now();
-    engineSelect.value = 'dhruvin';
-    externalView.classList.add('hidden');
-    dhruvinView.classList.remove('hidden');
-    externalFrameHolder.innerHTML = '';
-    chatMessages.innerHTML = '<div class="message bot-message">New chat started! How can I help you?</div>';
-    loadSavedSessions();
-});
+if (newChatBtn) {
+    newChatBtn.addEventListener('click', () => {
+        currentSessionId = 'chat_' + Date.now();
+        if (engineSelect) engineSelect.value = 'dhruvin';
+        hideAllViews();
+        if (dhruvinView) dhruvinView.classList.remove('hidden');
+        chatMessages.innerHTML = '<div class="message bot-message">New chat started! How can I help you?</div>';
+        loadSavedSessions();
+    });
+}
 
-engineSelect.addEventListener('change', () => {
-    const choice = engineSelect.value;
-    if (choice === 'dhruvin') {
-        externalView.classList.add('hidden');
-        dhruvinView.classList.remove('hidden');
-        return;
-    }
-    if (choice === 'google_web') {
-        dhruvinView.classList.add('hidden');
-        externalView.classList.remove('hidden');
-        const inp = document.getElementById('inapp-search-input');
-        if (inp) inp.focus();
-        return;
-    }
-    if (choice === 'chatgpt_open') {
-        engineSelect.value = 'dhruvin';
-        const gptUrl = 'https://chatgpt.com';
-        const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-        if (isLocal) {
-            fetch('/api/open-chatgpt', { method: 'POST' }).catch(() => window.open(gptUrl, '_blank'));
-        } else {
-            window.open(gptUrl, '_blank', 'noopener,noreferrer');
+if (engineSelect) {
+    engineSelect.addEventListener('change', () => {
+        const choice = engineSelect.value;
+        hideAllViews();
+        if (choice === 'dhruvin') { if (dhruvinView) dhruvinView.classList.remove('hidden'); return; }
+        if (choice === 'live_map') {
+            const mapView = document.getElementById('map-view');
+            if (mapView) mapView.classList.remove('hidden');
+            initDhruvinMap();
+            return;
         }
-    }
-});
+        if (choice === 'friends_chat') {
+            const frView = document.getElementById('friends-view');
+            if (frView) frView.classList.remove('hidden');
+            loadSavedContacts();
+            joinFriendRoom();
+            return;
+        }
+        if (choice === 'offline_kit') {
+            const offView = document.getElementById('offline-view');
+            if (offView) offView.classList.remove('hidden');
+            renderOfflineNotes();
+            return;
+        }
+        if (choice === 'inapp_movies') {
+            if (moviesView) moviesView.classList.remove('hidden');
+            return;
+        }
+        if (choice === 'google_web') {
+            if (externalView) externalView.classList.remove('hidden');
+            return;
+        }
+        if (choice === 'chatgpt_open') {
+            engineSelect.value = 'dhruvin';
+            if (dhruvinView) dhruvinView.classList.remove('hidden');
+            window.open('https://chatgpt.com', '_blank', 'noopener,noreferrer');
+        }
+    });
+}
+
 const backToChatBtn = document.getElementById('back-to-chat-btn');
 if (backToChatBtn) {
     backToChatBtn.addEventListener('click', () => {
-        engineSelect.value = 'dhruvin';
-        externalView.classList.add('hidden');
-        dhruvinView.classList.remove('hidden');
+        if (engineSelect) engineSelect.value = 'dhruvin';
+        hideAllViews();
+        if (dhruvinView) dhruvinView.classList.remove('hidden');
     });
 }
+
+function playInAppMovie(title, mp4Url) {
+    const titleEl = document.getElementById('inapp-movie-title');
+    const player = document.getElementById('inapp-movie-player');
+    const source = document.getElementById('inapp-movie-source');
+    if (titleEl) titleEl.textContent = 'Now Playing: ' + title;
+    if (source && player) { source.src = mp4Url; player.load(); player.play(); }
+}
+
 const inappSearchForm = document.getElementById('inapp-search-form');
 if (inappSearchForm) {
     inappSearchForm.addEventListener('submit', async (e) => {
@@ -332,7 +247,6 @@ if (inappSearchForm) {
         const q = document.getElementById('inapp-search-input').value.trim();
         const box = document.getElementById('inapp-search-results');
         if (!q) return;
-        document.getElementById('external-popout').href = 'https://google.com' + encodeURIComponent(q);
         box.innerHTML = '<div style="color:#5f6368;text-align:center;">Searching...</div>';
         try {
             const res = await fetch('/api/web-search', {
@@ -342,189 +256,675 @@ if (inappSearchForm) {
             });
             const data = await res.json();
             box.innerHTML = '';
-            if (!data.results || !data.results.length) {
-                box.innerHTML = '<div style="color:#5f6368;text-align:center;">No results found.</div>';
-                return;
-            }
-            data.results.forEach(r => {
+            const results = data.results || new Array();
+            results.forEach(r => {
                 const item = document.createElement('a');
-                item.href = r.url;
-                item.target = '_blank';
-                item.rel = 'noopener noreferrer';
+                item.href = r.url; item.target = '_blank'; item.rel = 'noopener noreferrer';
                 item.style.cssText = 'text-decoration:none;display:block;padding:12px 14px;border-radius:12px;border:1px solid #e8eaed;background:#f8f9fa;';
-                item.innerHTML = '<div style="color:#1a0dab;font-size:1.05rem;font-weight:600;margin-bottom:3px;">' + r.title + '</div>' +
-                                 '<div style="color:#006621;font-size:0.78rem;margin-bottom:4px;word-break:break-all;">' + r.url + '</div>' +
-                                 '<div style="color:#4d5156;font-size:0.88rem;line-height:1.4;">' + r.snippet + '</div>';
+                item.innerHTML = '<div style="color:#1a0dab;font-size:1.05rem;font-weight:600;">' + r.title + '</div><div style="color:#4d5156;font-size:0.88rem;">' + r.snippet + '</div>';
                 box.appendChild(item);
             });
-        } catch (err) {
-            box.innerHTML = '<div style="color:#d93025;text-align:center;">Search error: ' + err.message + '</div>';
-        }
+        } catch (err) { box.innerHTML = 'Search error: ' + err.message; }
     });
 }
+
 function getSelectedLanguage() {
+    if (!languageSelect) return { langName: 'English', langCode: 'en-US' };
     const parts = languageSelect.value.split('|');
     return { langName: parts.at(0), langCode: parts.at(1) };
 }
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
-if (SpeechRecognition) {
+if (SpeechRecognition && voiceBtn) {
     recognition = new SpeechRecognition();
     recognition.continuous = false;
-    recognition.lang = getSelectedLanguage().langCode;
     recognition.onstart = () => voiceBtn.classList.add('listening');
     recognition.onend = () => voiceBtn.classList.remove('listening');
-    recognition.onresult = (event) => {
-        userInput.value = event.results.item(0).item(0).transcript;
-        chatForm.dispatchEvent(new Event('submit'));
-    };
-    voiceBtn.addEventListener('click', () => {
-        recognition.lang = getSelectedLanguage().langCode;
-        recognition.start();
-    });
-} else {
-    voiceBtn.style.display = 'none';
-}
-
-languageSelect.addEventListener('change', () => {
-    const selected = getSelectedLanguage();
-    if (recognition) recognition.lang = selected.langCode;
-    userInput.placeholder = 'Message Dhruvin AI in ' + selected.langName + '...';
+recognition.onresult = (event) => {
+userInput.value = event.results.item(0).item(0).transcript;
+chatForm.dispatchEvent(new Event('submit'));
+};
+voiceBtn.addEventListener('click', () => {
+recognition.lang = getSelectedLanguage().langCode;
+recognition.start();
 });
-
+} else if (voiceBtn) {
+voiceBtn.style.display = 'none';
+}
+if (ttsToggleBtn) {
 ttsToggleBtn.addEventListener('click', () => {
-    isVoiceReplyEnabled = !isVoiceReplyEnabled;
-    ttsToggleBtn.textContent = isVoiceReplyEnabled ? '🔊 Voice On' : '🔇 Voice Off';
-    if (!isVoiceReplyEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+isVoiceReplyEnabled = !isVoiceReplyEnabled;
+ttsToggleBtn.textContent = isVoiceReplyEnabled ? '🔊 Voice On' : '🔇 Voice Off';
+if (!isVoiceReplyEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
 });
-
-function speakText(text) {
-    if (!isVoiceReplyEnabled || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = getSelectedLanguage().langCode;
-    window.speechSynthesis.speak(utterance);
 }
-
+function speakText(text) {
+if (!isVoiceReplyEnabled || !('speechSynthesis' in window)) return;
+window.speechSynthesis.cancel();
+const u = new SpeechSynthesisUtterance(text);
+u.lang = getSelectedLanguage().langCode;
+u.onend = () => {
+if (isHandsFreeCallActive && recognition) {
+setTimeout(() => { try { recognition.lang = getSelectedLanguage().langCode; recognition.start(); } catch (e) {} }, 400);
+}
+};
+window.speechSynthesis.speak(u);
+}
+function toggleHandsFreeCall() {
+const btn = document.getElementById('call-mode-btn');
+if (!recognition) { alert('Voice recognition not supported in this browser.'); return; }
+isHandsFreeCallActive = !isHandsFreeCallActive;
+if (isHandsFreeCallActive) {
+isVoiceReplyEnabled = true;
+if (ttsToggleBtn) ttsToggleBtn.textContent = '🔊 Voice On';
+btn.textContent = '🔴 End Call';
+btn.style.background = '#dc2626';
+recognition.lang = getSelectedLanguage().langCode;
+recognition.start();
+} else {
+btn.textContent = '📞 Talk Live';
+btn.style.background = 'rgba(16,185,129,0.25)';
+if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+try { recognition.stop(); } catch (e) {}
+}
+}
 function appendMessage(text, isUser) {
-    const div = document.createElement('div');
-    div.className = 'message ' + (isUser ? 'user-message' : 'bot-message');
-    div.textContent = text;
-    chatMessages.appendChild(div);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
-    return div;
+const div = document.createElement('div');
+div.className = 'message ' + (isUser ? 'user-message' : 'bot-message');
+div.textContent = text;
+chatMessages.appendChild(div);
+chatMessages.scrollTop = chatMessages.scrollHeight;
+return div;
+}
+function openYouTubeVideoPlayer(videoId, videoTitle) {
+    const watchUrl = 'https://' + 'https://youtube.com' + encodeURIComponent(videoId);
+    const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+    if (isLocal) {
+        fetch('/api/open-video', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ video_id: videoId, title: videoTitle })
+        }).catch(() => window.open(watchUrl, '_blank'));
+    } else {
+        window.open(watchUrl, '_blank', 'noopener,noreferrer');
+    }
 }
 
 function attachVideoCard(parentBubble, videoId, videoTitle, searchQuery) {
     const card = document.createElement('div');
     card.className = 'video-card';
-    const ytHost = 'https://www.' + 'youtube.com';
+    card.style.cssText = 'margin-top:12px;border-radius:14px;overflow:hidden;background:rgba(10,14,24,0.85);border:1px solid rgba(138,180,248,0.35);max-width:350px;cursor:pointer;';
+
     if (videoId) {
-        const embedSrc = ytHost + '/embed/' + encodeURIComponent(videoId) + '?playsinline=1&rel=0';
-        const watchUrl = ytHost + '/watch?v=' + encodeURIComponent(videoId);
+        const thumbUrl = 'https://' + 'https://ytimg.com' + encodeURIComponent(videoId) + '/hqdefault.jpg';
         card.innerHTML =
-            '<iframe src="' + embedSrc + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>' +
-            '<div class="video-card-title" style="display:flex;justify-content:space-between;align-items:center;">' +
-            '<span>' + (videoTitle || 'Related Video') + '</span>' +
-            '<a href="' + watchUrl + '" target="_blank" rel="noopener noreferrer" style="color:#00f2fe;text-decoration:none;font-size:0.78rem;">? YouTube</a>' +
+            '<div style="position:relative;width:100%;height:190px;background:#000;overflow:hidden;">' +
+            '<img src="' + thumbUrl + '" alt="Video Thumbnail" style="width:100%;height:100%;object-fit:cover;display:block;opacity:0.9;">' +
+            '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.28);">' +
+            '<div style="width:58px;height:40px;background:#ff0000;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.3rem;box-shadow:0 4px 18px rgba(0,0,0,0.6);">▶</div>' +
+            '</div></div>' +
+            '<div class="video-card-title" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;gap:8px;">' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#8ab4f8;">' + (videoTitle || 'Related Video') + '</span>' +
+            '<span style="background:#ff0000;color:#fff;padding:4px 10px;border-radius:8px;font-size:0.78rem;font-weight:700;flex-shrink:0;">▶ Watch</span>' +
             '</div>';
+        card.onclick = () => openYouTubeVideoPlayer(videoId, videoTitle);
     } else {
         const q = encodeURIComponent(searchQuery || videoTitle || 'YouTube');
-        const searchUrl = ytHost + '/results?search_query=' + q;
+        const searchUrl = 'https://' + 'https://youtube.com' + q;
         card.innerHTML =
-            '<a href="' + searchUrl + '" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;gap:12px;padding:12px 14px;text-decoration:none;color:#fff;background:rgba(255,0,0,0.18);">' +
-            '<div style="width:42px;height:30px;background:#ff0000;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;">?</div>' +
+            '<a href="' + searchUrl + '" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;gap:12px;padding:12px 14px;text-decoration:none;color:#fff;background:rgba(255,0,0,0.22);">' +
+            '<div style="width:42px;height:30px;background:#ff0000;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;">▶</div>' +
             '<div style="font-size:0.88rem;font-weight:600;color:#8ab4f8;">' + (videoTitle || 'Watch on YouTube') + '</div>' +
             '</a>';
     }
     parentBubble.appendChild(card);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    if (chatMessages) chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
 function attachGeneratedImage(parentBubble, imgSrc) {
-    const wrap = document.createElement('div');
-    wrap.style.marginTop = '10px';
-    wrap.innerHTML =
-        '<img src="' + imgSrc + '" alt="Generated AI Image" style="max-width:300px;border-radius:14px;display:block;border:1px solid rgba(255,255,255,0.2);">' +
-        '<a href="' + imgSrc + '" download="dhruvin-ai-image.jpg" target="_blank" style="display:inline-block;margin-top:6px;padding:5px 12px;border-radius:12px;background:rgba(0,210,255,0.2);color:#00f2fe;text-decoration:none;font-size:0.82rem;font-weight:600;">? Download Image</a>';
-    parentBubble.appendChild(wrap);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+if (!imgSrc) return;
+const wrap = document.createElement('div');
+wrap.style.marginTop = '10px';
+const img = document.createElement('img');
+img.src = imgSrc + (imgSrc.startsWith('/') ? ('?t=' + Date.now()) : '');
+img.style.cssText = 'width:280px;max-width:100%;border-radius:14px;display:block;border:2px solid #00f2fe;';
+const link = document.createElement('a');
+link.href = imgSrc; link.download = 'dhruvin-ai-image.jpg'; link.textContent = '⬇ Download Image';
+link.style.cssText = 'display:inline-block;margin-top:8px;padding:6px 14px;border-radius:12px;background:rgba(0,210,255,0.25);color:#00f2fe;text-decoration:none;font-size:0.84rem;font-weight:600;';
+wrap.appendChild(img); wrap.appendChild(link);
+parentBubble.appendChild(wrap);
+}
+function attachInteractiveQuiz(parentBubble, quizData) {
+const questions = quizData.questions || new Array();
+if (!questions.length) return;
+let score = 0;
+const box = document.createElement('div');
+box.style.cssText = 'margin-top:12px;background:rgba(15,23,42,0.85);border:1px solid #38bdf8;border-radius:14px;padding:14px;';
+const head = document.createElement('div');
+head.style.cssText = 'font-weight:700;color:#ffd700;margin-bottom:10px;display:flex;justify-content:space-between;';
+head.innerHTML = '🎯 ' + (quizData.topic || 'Quiz') + 'Score: 0 / ' + questions.length + '';
+const scoreBadge = head.querySelector('span:last-child');
+box.appendChild(head);
+const letters = new Array('A', 'B', 'C', 'D');
+questions.forEach((item, idx) => {
+const qCard = document.createElement('div');
+qCard.style.marginBottom = '10px';
+const qt = document.createElement('div');
+qt.style.cssText = 'font-weight:600;margin-bottom:6px;';
+qt.textContent = (idx + 1) + '. ' + item.q;
+qCard.appendChild(qt);
+let locked = false;
+const opts = item.options || new Array();
+opts.forEach((opt, oIdx) => {
+const b = document.createElement('button');
+b.type = 'button';
+b.textContent = letters.at(oIdx) + '. ' + opt;
+b.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:5px;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:#fff;cursor:pointer;';
+b.onclick = () => {
+if (locked) return;
+locked = true;
+if (oIdx === item.answer) { score++; b.style.background = '#16a34a'; }
+else { b.style.background = '#dc2626'; }
+scoreBadge.textContent = 'Score: ' + score + ' / ' + questions.length;
+};
+qCard.appendChild(b);
+});
+box.appendChild(qCard);
+});
+parentBubble.appendChild(box);
+}
+async function openLensScanner() {
+const modal = document.getElementById('scanner-modal');
+const video = document.getElementById('scanner-video');
+if (!modal || !video) { if (lensFileInput) lensFileInput.click(); return; }
+modal.classList.remove('hidden');
+modal.style.display = 'flex';
+try {
+cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: scannerFacingMode }, audio: false });
+video.srcObject = cameraStream;
+} catch (e) { closeLensScanner(); if (lensFileInput) lensFileInput.click(); }
+}
+async function flipScannerCamera() {
+scannerFacingMode = scannerFacingMode === 'environment' ? 'user' : 'environment';
+if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
+const video = document.getElementById('scanner-video');
+try {
+cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: scannerFacingMode }, audio: false });
+video.srcObject = cameraStream;
+} catch (e) {}
+}
+function closeLensScanner() {
+stopLiveAutoScan();
+const modal = document.getElementById('scanner-modal');
+if (modal) { modal.classList.add('hidden'); modal.style.display = 'none'; }
+if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+}
+function captureLensScan() {
+const video = document.getElementById('scanner-video');
+const canvas = document.getElementById('scanner-canvas');
+if (!video || !canvas) return;
+canvas.width = video.videoWidth || 640;
+canvas.height = video.videoHeight || 480;
+canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+selectedLensImage = canvas.toDataURL('image/png');
+if (lensPreviewImg) lensPreviewImg.src = selectedLensImage;
+if (lensPreviewBar) { lensPreviewBar.classList.remove('hidden'); lensPreviewBar.style.display = 'flex'; }
+closeLensScanner();
+}
+function toggleLiveAutoScan() {
+const btn = document.getElementById('live-auto-btn');
+const hud = document.getElementById('live-scan-hud');
+isLiveScanning = !isLiveScanning;
+if (isLiveScanning) {
+if (btn) { btn.textContent = '⏹ Stop Live'; btn.style.background = '#16a34a'; }
+if (hud) hud.style.display = 'block';
+runSingleLiveFrameScan();
+liveScanInterval = setInterval(runSingleLiveFrameScan, 5500);
+} else { stopLiveAutoScan(); }
+}
+function stopLiveAutoScan() {
+isLiveScanning = false;
+if (liveScanInterval) { clearInterval(liveScanInterval); liveScanInterval = null; }
+const btn = document.getElementById('live-auto-btn');
+const hud = document.getElementById('live-scan-hud');
+if (btn) { btn.textContent = '🔴 Live Voice Help'; btn.style.background = '#ef4444'; }
+if (hud) hud.style.display = 'none';
+}
+async function runSingleLiveFrameScan() {
+if (!isLiveScanning) return;
+const video = document.getElementById('scanner-video');
+const canvas = document.getElementById('scanner-canvas');
+const hud = document.getElementById('live-scan-hud');
+if (!video || !canvas || !video.videoWidth) return;
+canvas.width = 480;
+canvas.height = Math.round((video.videoHeight / video.videoWidth) * 480) || 360;
+canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+const frame = canvas.toDataURL('image/jpeg', 0.75);
+try {
+const res = await fetch('/api/chat', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ message: 'Live Camera Scan: Give short 3-step voice guidance on what the camera is pointing at.', image: frame, language: getSelectedLanguage().langName, session_id: currentSessionId, user_key: activeUserKey })
+});
+const data = await res.json();
+if (data.reply && isLiveScanning && hud) { hud.textContent = data.reply; speakText(data.reply); }
+} catch (e) {}
+}
+function openBookToVideo() { openLensScanner(); }
+function scanBookToVideoNow() { captureLensScan(); userInput.value = 'Book-to-Video: Summarize this page and find an animated explainer video.'; chatForm.dispatchEvent(new Event('submit')); }
+function quickLensPrompt(p) { userInput.value = p; chatForm.dispatchEvent(new Event('submit')); }
+function quickLocalPrompt(p) { userInput.value = p; chatForm.dispatchEvent(new Event('submit')); }
+function triggerStudioMode(mode) {
+const topic = userInput.value.trim();
+if (mode === 'homework') userInput.value = 'Homework Help: ' + (topic || 'Solve this scanned problem');
+else if (mode === 'revision') userInput.value = 'Quick Revision: ' + (topic || 'Summarize this topic');
+else if (mode === 'quiz') userInput.value = 'interactive_quiz_json: ' + (topic || 'General Science');
+chatForm.dispatchEvent(new Event('submit'));
+}
+function triggerGenerateOrEditImage() {
+const text = userInput.value.trim();
+if (!text) { alert('Type what image to create or how to edit your photo!'); return; }
+if (!selectedLensImage && !text.toLowerCase().startsWith('generate image')) userInput.value = 'Generate image: ' + text;
+else if (selectedLensImage && !text.toLowerCase().startsWith('edit image')) userInput.value = 'Edit image: ' + text;
+chatForm.dispatchEvent(new Event('submit'));
+}
+if (lensBtn) lensBtn.addEventListener('click', () => lensFileInput.click());
+if (lensFileInput) {
+lensFileInput.addEventListener('change', () => {
+const file = lensFileInput.files.item(0);
+if (!file) return;
+const reader = new FileReader();
+reader.onload = () => { selectedLensImage = reader.result; lensPreviewImg.src = selectedLensImage; lensPreviewBar.classList.remove('hidden'); lensPreviewBar.style.display = 'flex'; };
+reader.readAsDataURL(file);
+});
+}
+if (lensClearBtn) {
+lensClearBtn.addEventListener('click', () => { selectedLensImage = null; lensFileInput.value = ''; lensPreviewBar.classList.add('hidden'); lensPreviewBar.style.display = 'none'; });
+}
+async function handlePdfUpload(event) {
+const file = event.target.files.item(0);
+if (!file) return;
+const action = prompt('Task for "' + file.name + '":', 'Summarize into key points and 5 exam questions') || 'Summarize';
+appendMessage('📄 ' + file.name + ': ' + action, true);
+const b = appendMessage('Reading document...', false);
+const fd = new FormData();
+fd.append('file', file); fd.append('action', action); fd.append('language', getSelectedLanguage().langName);
+fd.append('session_id', currentSessionId); fd.append('user_key', activeUserKey);
+event.target.value = '';
+try {
+const res = await fetch('/api/upload-pdf', { method: 'POST', body: fd });
+const data = await res.json();
+b.textContent = data.reply || data.error || 'Error reading PDF.';
+if (data.reply) { saveOfflineStudyNote('PDF: ' + file.name, data.reply); loadSavedSessions(); }
+} catch (err) { b.textContent = 'PDF error: ' + err.message; }
+}
+function openExamCountdown() {
+const name = prompt('Exam Name:', 'Board Exam');
+if (!name) return;
+const dt = prompt('Exam Date (YYYY-MM-DD):', '2027-02-20');
+if (!dt) return;
+const days = Math.ceil((new Date(dt + 'T09:00:00') - new Date()) / 86400000);
+const msg = '⏳ Exam Countdown: ' + days + ' days left for ' + name + ' (' + dt + ')!';
+appendMessage(msg, false); speakText(msg);
+}
+function openLocalCivicHelper() {
+const issue = prompt('Local issue (e.g., Power cut MahaVitaran, Water supply KDMC):', 'Power cut complaint');
+if (!issue) return;
+userInput.value = 'Write an official complaint application in Marathi and English for: ' + issue + ' (Dombivli / Kalyan, Maharashtra).';
+chatForm.dispatchEvent(new Event('submit'));
+}
+function showWeeklyStudyReport() {
+const notes = JSON.parse(localStorage.getItem('dhruvin_offline_notes') || '[]');
+const report = '📊 DHRUVIN AI STUDY REPORT\nSaved Notes & Quizzes: ' + notes.length + '\nStatus: On Track!';
+appendMessage(report, false);
+}
+function saveOfflineStudyNote(title, content) {
+if (!content || content.startsWith('Thinking')) return;
+try {
+const notes = JSON.parse(localStorage.getItem('dhruvin_offline_notes') || '[]');
+notes.unshift({ title: title.slice(0, 45), content: content, time: new Date().toLocaleString() });
+localStorage.setItem('dhruvin_offline_notes', JSON.stringify(notes.slice(0, 40)));
+} catch (e) {}
+}
+function renderOfflineNotes() {
+const list = document.getElementById('offline-notes-list');
+if (!list) return;
+const notes = JSON.parse(localStorage.getItem('dhruvin_offline_notes') || '[]');
+list.innerHTML = notes.length ? '' : 'No offline notes saved yet.';
+notes.forEach(n => {
+const d = document.createElement('div');
+d.style.cssText = 'background:rgba(255,255,255,0.08);border-radius:12px;padding:12px;margin-bottom:8px;';
+d.innerHTML = '' + n.title + ' ' + n.time + '' + n.content + '';
+list.appendChild(d);
+});
+}
+function clearOfflineNotes() { localStorage.removeItem('dhruvin_offline_notes'); renderOfflineNotes(); }
+function runOfflineCalc() {
+const inp = document.getElementById('offline-calc-in');
+const out = document.getElementById('offline-calc-out');
+if (!inp || !out) return;
+const expr = inp.value.replace(/[^0-9+\-*/().% ]/g, '');
+try { out.textContent = '= ' + Function('"use strict"; return (' + expr + ')')(); }
+catch (e) { out.textContent = 'Invalid'; }
+}
+function stopFriendPolling() { if (friendPollTimer) { clearInterval(friendPollTimer); friendPollTimer = null; } }
+function joinFriendRoom() {
+const inp = document.getElementById('friend-room-input');
+activeFriendRoom = (inp ? inp.value.trim() : 'DHRUVIN-SQUAD').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase() || 'DHRUVIN-SQUAD';
+if (inp) inp.value = activeFriendRoom;
+lastFriendMsgCount = 0;
+loadFriendMessages();
+stopFriendPolling();
+friendPollTimer = setInterval(loadFriendMessages, 2500);
+}
+function copyFriendRoomInvite() {
+const txt = 'Join Dhruvin AI Friends Chat! Open ' + window.location.origin + ' -> 👥 Friends Chat -> Room Code: ' + activeFriendRoom;
+if (navigator.clipboard) navigator.clipboard.writeText(txt);
+alert('Invite copied:\n' + txt);
+}
+function startQuickFriendBattle() {
+const topic = prompt('Quiz Battle Topic:', 'Science');
+if (!topic) return;
+document.getElementById('friends-input').value = '@battle ' + topic.trim();
+document.getElementById('friends-chat-form').dispatchEvent(new Event('submit'));
+}
+async function loadFriendMessages() {
+const box = document.getElementById('friends-messages');
+if (!box) return;
+try {
+const res = await fetch('/api/room/messages?room=' + encodeURIComponent(activeFriendRoom));
+const data = await res.json();
+const msgs = data.messages || new Array();
+if (msgs.length === lastFriendMsgCount) return;
+lastFriendMsgCount = msgs.length;
+box.innerHTML = '';
+msgs.forEach(m => {
+const isMe = m.user_key === activeUserKey;
+const div = document.createElement('div');
+div.className = 'message ' + (isMe ? 'user-message' : 'bot-message');
+div.innerHTML = '' + (isMe ? 'You' : m.sender) + '' + m.message + '';
+box.appendChild(div);
+});
+box.scrollTop = box.scrollHeight;
+} catch (e) {}
+}
+async function sendFriendMessage(e) {
+e.preventDefault();
+const inp = document.getElementById('friends-input');
+const text = inp.value.trim();
+if (!text) return;
+inp.value = '';
+await fetch('/api/room/send', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ room: activeFriendRoom, message: text, user_key: activeUserKey, language: getSelectedLanguage().langName })
+});
+loadFriendMessages();
+}
+async function loadSavedContacts() {
+const bar = document.getElementById('saved-contacts-bar');
+if (!bar) return;
+try {
+const res = await fetch('/api/contacts?user_key=' + encodeURIComponent(activeUserKey));
+const data = await res.json();
+bar.innerHTML = 'Contacts:';
+const contacts = data.contacts || new Array();
+contacts.forEach(c => {
+const b = document.createElement('button');
+b.type = 'button'; b.className = 'lens-chip'; b.textContent = '👤 ' + c.name;
+b.onclick = () => {
+const pair = new Array(activeUserKey, c.key).sort().join('');
+let h = 0;
+for (let i = 0; i < pair.length; i++) { h = ((h << 5) - h) + pair.charCodeAt(i); h |= 0; }
+document.getElementById('friend-room-input').value = 'DM' + Math.abs(h).toString(36).toUpperCase();
+joinFriendRoom();
+};
+bar.appendChild(b);
+});
+} catch (e) {}
+}
+async function addNewContactPrompt() {
+const q = prompt("Enter friend's 10-digit Mobile No, Email, or Username:");
+if (!q) return;
+const nick = prompt("Nickname (optional):") || '';
+const res = await fetch('/api/contacts/add', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ user_key: activeUserKey, query: q.trim(), nickname: nick.trim() })
+});
+const data = await res.json();
+if (!res.ok) { alert(data.error || 'Not found'); return; }
+loadSavedContacts();
 }
 
-lensBtn.addEventListener('click', () => lensFileInput.click());
+let isMap3D = true;
 
-lensFileInput.addEventListener('change', () => {
-    const file = lensFileInput.files.item(0);
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-        selectedLensImage = reader.result;
-        lensPreviewImg.src = selectedLensImage;
-        lensPreviewBar.classList.remove('hidden');
-        userInput.placeholder = 'Ask about this image (or press Send)...';
-        userInput.focus();
+let mapRetryCount = 0;
+
+function initDhruvinMap() {
+    const el = document.getElementById('dhruvin-leaflet-map');
+    if (!el) return;
+    if (typeof maplibregl === 'undefined') {
+        mapRetryCount++;
+        if (mapRetryCount <= 12) {
+            el.innerHTML = '<div style="padding:20px;color:#00f2fe;font-weight:600;">Loading 3D Map engine... (' + mapRetryCount + ')</div>';
+            setTimeout(initDhruvinMap, 350);
+        } else {
+            el.innerHTML = '<iframe src="https://openstreetmap.org" style="width:100%;height:100%;border:none;"></iframe>';
+        }
+        return;
+    }
+    if (!dhruvinMap) {
+        el.innerHTML = '';
+        const satUrl = 'https://' + 'https://arcgisonline.com{z}/{y}/{x}';
+        const osmUrl = 'https://' + 'tile.openstreetmap.org/{z}/{x}/{y}.png';
+        const inline3DStyle = {
+            version: 8,
+            sources: {
+                satellite: { type: 'raster', tiles: new Array(satUrl), tileSize: 256, maxzoom: 19 },
+                streets: { type: 'raster', tiles: new Array(osmUrl), tileSize: 256, maxzoom: 19 }
+            },
+            layers: [
+                { id: 'sat-layer', type: 'raster', source: 'satellite', paint: { 'raster-opacity': 1 } },
+                { id: 'street-overlay', type: 'raster', source: 'streets', paint: { 'raster-opacity': 0.38 } }
+            ]
+        };
+
+        dhruvinMap = new maplibregl.Map({
+            container: 'dhruvin-leaflet-map',
+            style: inline3DStyle,
+            center: new Array(73.0867, 19.2183),
+            zoom: 16,
+            pitch: 60,
+            bearing: -20,
+            antialias: true
+        });
+
+        dhruvinMap.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+        dhruvinMapMarker = new maplibregl.Marker({ color: '#00f2fe' })
+            .setLngLat(new Array(73.0867, 19.2183))
+            .setPopup(new maplibregl.Popup().setHTML('<b>Dombivli East</b><br>3D Satellite & Street Map'))
+            .addTo(dhruvinMap);
+    }
+    setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 200);
+}
+
+function toggleMap3DTilt() {
+    if (!dhruvinMap) return;
+    isMap3D = !isMap3D;
+    dhruvinMap.easeTo({
+        pitch: isMap3D ? 60 : 0,
+        bearing: isMap3D ? -20 : 0,
+        duration: 800
+    });
+    const btn = document.getElementById('map-3d-btn');
+    if (btn) btn.textContent = isMap3D ? '🏢 3D View' : '🗺️ 2D Flat';
+}
+
+function jumpMapCoords(lat, lon, label) {
+    initDhruvinMap();
+    if (!dhruvinMap) return;
+    dhruvinMap.flyTo({
+        center: new Array(lon, lat),
+        zoom: 16.5,
+        pitch: isMap3D ? 60 : 0,
+        bearing: isMap3D ? -20 : 0,
+        speed: 1.4
+    });
+    if (dhruvinMapMarker) {
+        dhruvinMapMarker
+            .setLngLat(new Array(lon, lat))
+            .setPopup(new maplibregl.Popup().setHTML('<b>' + label + '</b>'))
+            .addTo(dhruvinMap);
+    }
+}
+
+function locateMeOnMap() {
+    if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(p => jumpMapCoords(p.coords.latitude, p.coords.longitude, '📍 Your Live GPS Location'));
+    }
+}
+
+let endMapMarker = null;
+
+function drawRouteOn3DMap(routeData) {
+    initDhruvinMap();
+    if (!dhruvinMap) return;
+
+    const s = routeData.start;
+    const e = routeData.end;
+    const coords = routeData.coordinates || new Array(new Array(s.lon, s.lat), new Array(e.lon, e.lat));
+
+    if (dhruvinMapMarker) {
+        dhruvinMapMarker.setLngLat(new Array(s.lon, s.lat)).setPopup(new maplibregl.Popup().setHTML('<b>Start:</b> ' + s.label));
+    }
+    if (endMapMarker) endMapMarker.remove();
+    endMapMarker = new maplibregl.Marker({ color: '#ef4444' })
+        .setLngLat(new Array(e.lon, e.lat))
+        .setPopup(new maplibregl.Popup().setHTML('<b>Destination:</b> ' + e.label))
+        .addTo(dhruvinMap);
+
+    const geojson = {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: coords }
     };
-    reader.readAsDataURL(file);
-});
 
-lensClearBtn.addEventListener('click', () => {
-    selectedLensImage = null;
-    lensFileInput.value = '';
-    lensPreviewBar.classList.add('hidden');
-    userInput.placeholder = 'Message Dhruvin AI or scan with Lens...';
-});
+    const addOrUpdateLine = () => {
+        if (dhruvinMap.getSource('dhruvin-route-src')) {
+            dhruvinMap.getSource('dhruvin-route-src').setData(geojson);
+        } else {
+            dhruvinMap.addSource('dhruvin-route-src', { type: 'geojson', data: geojson });
+            dhruvinMap.addLayer({
+                id: 'dhruvin-route-line',
+                type: 'line',
+                source: 'dhruvin-route-src',
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#00f2fe', 'line-width': 6 }
+            });
+        }
+    };
 
-chatForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const text = userInput.value.trim();
-    if (!text && !selectedLensImage) return;
+    if (dhruvinMap.isStyleLoaded()) addOrUpdateLine();
+    else dhruvinMap.once('load', addOrUpdateLine);
 
-    const userBubble = appendMessage(text || '📷 Analyze this image', true);
-    if (selectedLensImage) {
-        const img = document.createElement('img');
-        img.src = selectedLensImage;
-        img.className = 'chat-lens-img';
-        userBubble.prepend(img);
+    const bounds = new maplibregl.LngLatBounds();
+    coords.forEach(c => bounds.extend(c));
+    dhruvinMap.fitBounds(bounds, { padding: 65, pitch: isMap3D ? 55 : 0, duration: 1200 });
+
+    const banner = document.getElementById('map-route-banner');
+    if (banner) {
+        banner.style.display = 'flex';
+        banner.classList.remove('hidden');
+        banner.innerHTML = '<span>🛣️ Route: <strong>' + routeData.distance_km + ' km</strong> (~' + routeData.duration_min + ' min)</span><button type="button" class="icon-btn" style="padding:3px 10px;font-size:0.78rem;" onclick="clearMapRoute()">✕ Clear</button>';
+    }
+}
+
+function clearMapRoute() {
+    const banner = document.getElementById('map-route-banner');
+    if (banner) { banner.style.display = 'none'; banner.classList.add('hidden'); }
+    if (endMapMarker) { endMapMarker.remove(); endMapMarker = null; }
+    if (dhruvinMap && dhruvinMap.getLayer('dhruvin-route-line')) {
+        dhruvinMap.removeLayer('dhruvin-route-line');
+        dhruvinMap.removeSource('dhruvin-route-src');
+    }
+}
+
+async function searchMapPlace() {
+    const inp = document.getElementById('map-search-input');
+    const box = document.getElementById('map-suggestions-box');
+    if (box) box.classList.add('hidden');
+    const q = inp ? inp.value.trim() : '';
+    if (!q) return;
+    initDhruvinMap();
+
+    const routeMatch = q.match(/^(.+?)\s+to\s+(.+)$/i);
+    if (routeMatch) {
+        try {
+            const res = await fetch('/api/map-route?start=' + encodeURIComponent(routeMatch.at(1).trim()) + '&end=' + encodeURIComponent(routeMatch.at(2).trim()));
+            const data = await res.json();
+            if (!res.ok) { alert(data.error || 'Route not found.'); return; }
+            drawRouteOn3DMap(data);
+        } catch (err) {
+            alert('Route error: ' + err.message);
+        }
+        return;
     }
 
-    const imagePayload = selectedLensImage;
-    userInput.value = '';
-    selectedLensImage = null;
-    lensFileInput.value = '';
-    lensPreviewBar.classList.add('hidden');
-
-    const thinkingBubble = appendMessage('Thinking...', false);
-    const { langName } = getSelectedLanguage();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
+    clearMapRoute();
     try {
-        const res = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-                message: text,
-                image: imagePayload,
-                language: langName,
-                session_id: currentSessionId,
-                user_key: activeUserKey
-            })
-        });
-        clearTimeout(timer);
+        const res = await fetch('/api/map-search?q=' + encodeURIComponent(q));
         const data = await res.json();
-        if (!res.ok) {
-            thinkingBubble.textContent = data.error || 'Error getting response.';
+        const results = data.results || new Array();
+        if (!results.length) {
+            alert('Address not found. Try adding city name (e.g., Dombivli, Kalyan, Mumbai).');
             return;
         }
-        thinkingBubble.textContent = data.reply;
-        speakText(data.reply);
-        if (data.video && data.video.id) attachVideoCard(thinkingBubble, data.video.id, data.video.title);
-        loadSavedSessions();
+        const top = results.at(0);
+        jumpMapCoords(top.lat, top.lon, top.label);
     } catch (err) {
-        clearTimeout(timer); thinkingBubble.textContent = err.name === 'AbortError' ? 'Server waking up or busy?please tap Send again!' : ('Network error: ' + err.message);
+        alert('Map search error: ' + err.message);
     }
+}
+
+if (chatForm) {
+chatForm.addEventListener('submit', async (e) => {
+e.preventDefault();
+const text = userInput.value.trim();
+if (!text && !selectedLensImage) return;
+const userBubble = appendMessage(text || '📷 Analyze this image', true);
+if (selectedLensImage) {
+const img = document.createElement('img'); img.src = selectedLensImage; img.className = 'chat-lens-img';
+userBubble.prepend(img);
+}
+const imagePayload = selectedLensImage;
+userInput.value = ''; selectedLensImage = null; if (lensFileInput) lensFileInput.value = '';
+if (lensPreviewBar) { lensPreviewBar.classList.add('hidden'); lensPreviewBar.style.display = 'none'; }
+const thinkingBubble = appendMessage('Thinking...', false);
+const { langName } = getSelectedLanguage();
+try {
+const res = await fetch('/api/chat', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ message: text, image: imagePayload, language: langName, session_id: currentSessionId, user_key: activeUserKey })
 });
-
-
-
+const data = await res.json();
+if (!res.ok) { thinkingBubble.textContent = data.error || 'Error'; return; }
+thinkingBubble.textContent = data.reply;
+speakText(data.reply);
+saveOfflineStudyNote(text || 'Note', data.reply);
+if (data.theme && data.theme.startsWith('theme-')) {
+document.body.className = data.theme;
+if (themeSelect) themeSelect.value = data.theme;
+localStorage.setItem('dhruvin_theme', data.theme);
+}
+if (data.quiz && data.quiz.questions) attachInteractiveQuiz(thinkingBubble, data.quiz);
+if (data.generated_image) attachGeneratedImage(thinkingBubble, data.generated_image);
+if (data.video && (data.video.id || data.video.search_query)) attachVideoCard(thinkingBubble, data.video.id, data.video.title, data.video.search_query);
+loadSavedSessions();
+} catch (err) {
+thinkingBubble.textContent = 'Network error: ' + err.message;
+}
+});
+}

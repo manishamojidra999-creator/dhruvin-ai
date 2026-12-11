@@ -1,4 +1,4 @@
-import os
+﻿import os
 import re
 import sys
 import json
@@ -12,6 +12,7 @@ import smtplib
 import threading
 import urllib.parse
 import urllib.request
+from io import BytesIO
 from email.message import EmailMessage
 from flask import Flask, request, jsonify, send_from_directory, session
 from dotenv import load_dotenv
@@ -31,7 +32,10 @@ app = Flask(__name__, static_folder=BASE_DIR, static_url_path="")
 app.secret_key = os.getenv("SECRET_KEY", "dhruvin-ai-multi-auth-secret-2026")
 
 DB_PATH = os.path.join(BASE_DIR, "users.db")
-BASE_PROMPT = "You are DHRUVIN AI SMART ASSISTANT, a helpful assistant for Science, Maths, History, live weather, live cricket, and General knowledge."
+BASE_PROMPT = """You are DHRUVIN AI SMART ASSISTANT, an all-in-one Student & Creator AI.
+- Naturally understand and respond in 'Gujlish' (Gujarati + English), 'Hinglish' (Hindi + English), Marathi, Hindi, Gujarati, or English matching the user's style.
+- If the user asks for a QUIZ or MCQ, provide 3 short multiple-choice questions with options A, B, C, D and list the correct answers clearly at the bottom.
+- If the user is scanning a textbook page (Book-to-Video) or live camera object, give a crisp 3-bullet summary, step-by-step guidance, and the exact topic name for video search."""
 
 def ensure_ico():
     png_path = os.path.join(BASE_DIR, "logo.png")
@@ -68,6 +72,9 @@ def init_db():
         if hcols and "user_key" not in hcols:
             c.execute("DROP TABLE chat_history")
         c.execute("CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_key TEXT NOT NULL, session_id TEXT NOT NULL, title TEXT NOT NULL, sender TEXT NOT NULL, message TEXT NOT NULL, video_id TEXT, video_title TEXT, created_at REAL NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS room_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room_code TEXT NOT NULL, sender_name TEXT NOT NULL, user_key TEXT NOT NULL, message TEXT NOT NULL, created_at REAL NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS user_contacts (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_key TEXT NOT NULL, contact_key TEXT NOT NULL, contact_name TEXT NOT NULL, UNIQUE(owner_key, contact_key))")
+        c.execute("CREATE TABLE IF NOT EXISTS battle_scores (id INTEGER PRIMARY KEY AUTOINCREMENT, room_code TEXT NOT NULL, player_name TEXT NOT NULL, score INTEGER NOT NULL, total INTEGER NOT NULL, topic TEXT NOT NULL, created_at REAL NOT NULL)")
 
 init_db()
 
@@ -153,7 +160,6 @@ def search_youtube(query):
     clean_q = urllib.parse.quote(query)
     yt_key = os.getenv("YOUTUBE_API_KEY", "").strip()
 
-    # 1. Official YouTube Data API v3 (if YOUTUBE_API_KEY is set in Render)
     if yt_key:
         try:
             g_host = ".".join(["www", "googleapis", "com"])
@@ -167,7 +173,6 @@ def search_youtube(query):
         except Exception as e:
             print("YouTube API error:", e)
 
-    # 2. Cloud-friendly Piped JSON APIs (no HTML scraping blocks on Render)
     piped_hosts = ["pipedapi.kavin.rocks", "pipedapi.adminforge.de", "api.piped.yt"]
     for host in piped_hosts:
         try:
@@ -181,7 +186,6 @@ def search_youtube(query):
         except Exception:
             pass
 
-    # 3. Direct YouTube HTML fallback (works on local PC)
     try:
         yt_host = ".".join(["www", "youtube", "com"])
         html = fetch_url(f"https://{yt_host}/results?search_query={clean_q}", timeout=3)
@@ -191,13 +195,97 @@ def search_youtube(query):
     except Exception:
         pass
 
-    # 4. Guaranteed YouTube search fallback so a YouTube card always connects
     return {"id": "", "search_query": query, "title": f"Search YouTube: {query}"}
 
-def generate_ai_image(prompt):
-    clean_p = urllib.parse.quote(prompt)
-    img_host = ".".join(["image", "pollinations", "ai"])
-    return f"https://{img_host}/prompt/{clean_p}?width=768&height=768&nologo=true", None
+def pil_to_compact_jpeg_url(pil_img):
+    from PIL import Image
+    rgb = pil_img.convert("RGB")
+    rgb.thumbnail((640, 640))
+    buf = BytesIO()
+    rgb.save(buf, format="JPEG", quality=85)
+    b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+    return f"data:image/jpeg;base64,{b64}"
+
+def save_pil_as_url(pil_img):
+    gen_dir = os.path.join(BASE_DIR, "generated")
+    os.makedirs(gen_dir, exist_ok=True)
+    fname = f"art_{int(time.time() * 1000)}_{random.randint(100, 999)}.jpg"
+    fpath = os.path.join(gen_dir, fname)
+    rgb = pil_img.convert("RGB")
+    rgb.thumbnail((768, 768))
+    rgb.save(fpath, format="JPEG", quality=90)
+    url = f"/generated/{fname}"
+    print("Saved generated image:", fpath, "->", url)
+    return url
+
+def normalize_image_to_png(image_data_url):
+    if not image_data_url or "," not in image_data_url:
+        return None, None, None
+    from PIL import Image
+    _, b64 = image_data_url.split(",", 1)
+    raw_bytes = base64.b64decode(b64)
+    pil_img = Image.open(BytesIO(raw_bytes)).convert("RGBA")
+    buf = BytesIO()
+    pil_img.save(buf, format="PNG")
+    png_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+    return "image/png", png_b64, pil_img
+
+def save_pil_as_url(pil_img):
+    gen_dir = os.path.join(BASE_DIR, "generated")
+    os.makedirs(gen_dir, exist_ok=True)
+    fname = f"art_{int(time.time() * 1000)}_{random.randint(100, 999)}.jpg"
+    fpath = os.path.join(gen_dir, fname)
+    rgb = pil_img.convert("RGB")
+    rgb.thumbnail((768, 768))
+    rgb.save(fpath, format="JPEG", quality=90)
+    url = f"/generated/{fname}"
+    print("SUCCESS SAVED IMAGE:", fpath, "->", url)
+    return url
+
+def generate_ai_image(prompt, image_data_url=None):
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    cf_acc = os.getenv("CF_ACCOUNT_ID", "").strip()
+    cf_tok = os.getenv("CF_API_TOKEN", "").strip()
+
+    if not cf_acc or not cf_tok:
+        return None, "Add free CF_ACCOUNT_ID and CF_API_TOKEN (from https://cloudflare.com -> Workers AI -> Use REST API) to your .env file!"
+
+    final_prompt = f"Photorealistic 8k 3D studio render, ultra detailed: {prompt}"
+    if image_data_url and api_key:
+        desc = ask_gemini(
+            "Describe the exact 3D style, crown, diamonds, lighting, and waterfall background of this image in 1 detailed sentence.",
+            "English",
+            image_data_url
+        )
+        if desc and not desc.startswith("AI Error"):
+            final_prompt = f"Photorealistic 8k 3D render in the exact style of ({desc}), transformed so that: {prompt}"
+
+    try:
+        cf_host = ".".join(["api", "cloudflare", "com"])
+        cf_url = f"https://{cf_host}/client/v4/accounts/{cf_acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+        payload = json.dumps({"prompt": final_prompt[:480], "steps": 6}).encode("utf-8")
+        req = urllib.request.Request(
+            cf_url,
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {cf_tok}",
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0"
+            },
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            jdata = json.loads(resp.read().decode("utf-8"))
+            b64_img = jdata.get("result", {}).get("image")
+            if b64_img:
+                from PIL import Image
+                pil_out = Image.open(BytesIO(base64.b64decode(b64_img)))
+                return save_pil_as_url(pil_out), None
+            return None, f"Cloudflare response error: {str(jdata)[:150]}"
+    except urllib.error.HTTPError as e:
+        return None, f"Cloudflare HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')[:160]}"
+    except Exception as e:
+        return None, f"Cloudflare Error: {str(e)}"
 
 _LIVE_REST_MODELS = []
 
@@ -223,7 +311,7 @@ def fetch_live_gemini_models(api_key, api_host):
             return _LIVE_REST_MODELS
     except Exception as e:
         print("Live model lookup error:", e)
-    return ["gemini-3.5-flash", "gemini-3.0-flash", "gemini-flash-latest"]
+    return ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
 
 def ask_gemini(msg, lang, image_data_url=None):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -233,9 +321,9 @@ def ask_gemini(msg, lang, image_data_url=None):
     parts = [{"text": f"{BASE_PROMPT} Respond clearly and concisely in {lang}.\n\nUser Question: {msg}"}]
     if image_data_url and "," in image_data_url:
         try:
-            header, b64 = image_data_url.split(",", 1)
-            mime = header.split(";")[0].replace("data:", "") or "image/jpeg"
-            parts.append({"inline_data": {"mime_type": mime, "data": b64}})
+            mime, png_b64, _ = normalize_image_to_png(image_data_url)
+            if mime and png_b64:
+                parts.append({"inline_data": {"mime_type": mime, "data": png_b64}})
         except Exception as e:
             print("Lens Image Decode Error:", e)
 
@@ -248,7 +336,7 @@ def ask_gemini(msg, lang, image_data_url=None):
         url = f"https://{api_host}/v1beta/models/{m_name}:generateContent?key={urllib.parse.quote(api_key)}"
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=12) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 cands = data.get("candidates") or []
                 if cands:
@@ -273,6 +361,11 @@ def save_msg(user_key, sid, title, sender, msg, vid_id=None, vid_title=None):
             "INSERT INTO chat_history (user_key, session_id, title, sender, message, video_id, video_title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (user_key, sid, title, sender, msg, vid_id, vid_title, time.time())
         )
+
+@app.route("/generated/<path:filename>")
+def serve_generated(filename):
+    return send_from_directory(os.path.join(BASE_DIR, "generated"), filename)
+
 @app.route("/")
 def index():
     return send_from_directory(BASE_DIR, "index.html")
@@ -300,15 +393,12 @@ def api_send_otp():
         with db() as c:
             c.execute("INSERT OR REPLACE INTO otp_codes (identifier, otp, channel, username, expires_at) VALUES (?, ?, ?, ?, ?)", (target, otp, channel, username, time.time() + 300))
         sent = deliver_otp(channel, target, otp)
-        print(f"OTP for {target} ({channel}): {otp} | Delivered: {sent}")
         payload = {"success": True, "target": target, "channel": channel}
         if not sent:
             payload["demo_otp"] = otp
         return jsonify(payload)
     except Exception as e:
-        print("Send OTP Exception:", e)
         return jsonify({"error": f"Server error: {str(e)}"}), 500
-
 @app.route("/api/verify-otp", methods=["POST"])
 def api_verify_otp():
     try:
@@ -373,14 +463,47 @@ def get_history():
         rows = c.execute("SELECT session_id, title, MAX(created_at) as t FROM chat_history WHERE user_key = ? GROUP BY session_id ORDER BY t DESC LIMIT 25", (user_key,)).fetchall()
     return jsonify({"sessions": [{"session_id": r[0], "title": r[1]} for r in rows]})
 
+@app.route("/api/history/<session_id>", methods=["DELETE"])
+def delete_session_messages(session_id):
+    user_key = session.get("user_key") or request.args.get("user_key", "").strip()
+    if not user_key:
+        return jsonify({"error": "Unauthorized"}), 401
+    with db() as c:
+        c.execute("DELETE FROM chat_history WHERE user_key = ? AND session_id = ?", (user_key, session_id))
+    return jsonify({"success": True})
+
 @app.route("/api/history/<session_id>", methods=["GET"])
 def get_session_messages(session_id):
     user_key = session.get("user_key") or request.args.get("user_key", "").strip()
     if not user_key:
         return jsonify({"error": "Unauthorized"}), 401
     with db() as c:
-        rows = c.execute("SELECT sender, message, video_id, video_title FROM chat_history WHERE user_key = ? AND session_id = ? ORDER BY id ASC", (user_key, session_id)).fetchall()
-    return jsonify({"messages": [{"sender": r[0], "message": r[1], **({"video": {"id": r[2], "title": r[3]}} if r[2] else {})} for r in rows]})
+        rows = c.execute(
+            "SELECT sender, message, video_id, video_title FROM chat_history WHERE user_key = ? AND session_id = ? ORDER BY id ASC",
+            (user_key, session_id)
+        ).fetchall()
+    return jsonify({
+        "messages": [
+            {"sender": r[0], "message": r[1], **({"video": {"id": r[2], "title": r[3]}} if r[2] else {})}
+            for r in rows
+        ]
+    })
+
+@app.route("/api/open-video", methods=["POST"])
+def api_open_video():
+    data = request.get_json(silent=True) or {}
+    vid = re.sub(r"[^a-zA-Z0-9_-]", "", str(data.get("video_id", "")))[:15]
+    title = str(data.get("title", "Dhruvin AI Video Player"))[:60]
+    yt_host = "https://" + ".".join(["www", "youtube", "com"])
+    watch_url = f"{yt_host}/watch?v={vid}" if vid else yt_host
+    if os.environ.get("PORT"):
+        return jsonify({"mode": "browser", "url": watch_url})
+    try:
+        import webview
+        webview.create_window(title=title, url=watch_url, width=960, height=620, background_color="#090a0f")
+        return jsonify({"mode": "native"})
+    except Exception:
+        return jsonify({"mode": "browser", "url": watch_url})
 
 @app.route("/api/open-chatgpt", methods=["POST"])
 def open_chatgpt_window():
@@ -394,30 +517,94 @@ def open_chatgpt_window():
     except Exception:
         return jsonify({"mode": "browser", "url": gpt_url})
 
-@app.route("/api/window-action", methods=["POST"])
-def api_window_action():
-    import webview
-    action = (request.get_json(silent=True) or {}).get("action")
-    if webview.windows:
-        w = webview.windows[0]
-        if action == "min":
-            w.minimize()
-        elif action == "max":
-            w.toggle_fullscreen()
-        elif action == "close":
-            w.destroy()
-    return jsonify({"success": True})
+def geocode_single_place(place_str):
+    nom_host = ".".join(["nominatim", "openstreetmap", "org"])
+    queries = [place_str]
+    if not any(k in place_str.lower() for k in ("dombivli", "kalyan", "thane", "mumbai", "maharashtra", "india")):
+        queries.insert(0, f"{place_str}, Dombivli, Maharashtra, India")
+    for q in queries:
+        try:
+            url = f"https://{nom_host}/search?format=json&limit=1&q=" + urllib.parse.quote(q)
+            req = urllib.request.Request(url, headers={"User-Agent": "DhruvinAI-SmartMap/3.0"})
+            items = json.loads(urllib.request.urlopen(req, timeout=6).read().decode("utf-8"))
+            if items:
+                return float(items[0]["lat"]), float(items[0]["lon"]), items[0].get("display_name", place_str)
+        except Exception:
+            pass
+    return None
 
-@app.route("/api/open-url", methods=["POST"])
-def api_open_url():
-    import webbrowser
-    data = request.get_json(silent=True) or {}
-    url = str(data.get("url", "")).strip()
-    print("Opening external URL:", url)
-    if url.startswith("http"):
-        webbrowser.open(url, new=2)
-        return jsonify({"success": True, "url": url})
-    return jsonify({"error": "Invalid URL"}), 400
+@app.route("/api/map-route", methods=["GET"])
+def api_map_route():
+    start_q = request.args.get("start", "").strip()
+    end_q = request.args.get("end", "").strip()
+    if not start_q or not end_q:
+        return jsonify({"error": "Enter both start and destination places."}), 400
+
+    p1 = geocode_single_place(start_q)
+    p2 = geocode_single_place(end_q)
+    if not p1:
+        return jsonify({"error": f"Could not find starting place: {start_q}"}), 404
+    if not p2:
+        return jsonify({"error": f"Could not find destination: {end_q}"}), 404
+
+    lat1, lon1, label1 = p1
+    lat2, lon2, label2 = p2
+    coords = [[lon1, lat1], [lon2, lat2]]
+    dist_km = 0.0
+    dur_min = 0
+
+    try:
+        osrm_host = ".".join(["router", "project-osrm", "org"])
+        osrm_url = f"https://{osrm_host}/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson"
+        req = urllib.request.Request(osrm_url, headers={"User-Agent": "DhruvinAI-SmartMap/3.0"})
+        rdata = json.loads(urllib.request.urlopen(req, timeout=7).read().decode("utf-8"))
+        routes = rdata.get("routes") or []
+        if routes:
+            coords = routes[0]["geometry"]["coordinates"]
+            dist_km = round(routes[0]["distance"] / 1000.0, 2)
+            dur_min = max(1, round(routes[0]["duration"] / 60.0))
+    except Exception as e:
+        print("OSRM route fallback:", e)
+
+    return jsonify({
+        "start": {"lat": lat1, "lon": lon1, "label": label1},
+        "end": {"lat": lat2, "lon": lon2, "label": label2},
+        "coordinates": coords,
+        "distance_km": dist_km,
+        "duration_min": dur_min
+    })
+
+@app.route("/api/map-search", methods=["GET"])
+def api_map_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify({"error": "Enter an address or place name"}), 400
+    try:
+        nom_host = ".".join(["nominatim", "openstreetmap", "org"])
+        nom_url = f"https://{nom_host}/search?format=json&limit=1&q=" + urllib.parse.quote(q)
+        req = urllib.request.Request(nom_url, headers={"User-Agent": "DhruvinAI-SmartMap/1.0"})
+        items = json.loads(urllib.request.urlopen(req, timeout=6).read().decode("utf-8"))
+        if items:
+            return jsonify({
+                "lat": float(items[0]["lat"]),
+                "lon": float(items[0]["lon"]),
+                "label": items[0].get("display_name", q)
+            })
+    except Exception as e:
+        print("Nominatim fallback:", e)
+
+    try:
+        geo_host = ".".join(["geocoding-api", "open-meteo", "com"])
+        geo_url = f"https://{geo_host}/v1/search?name=" + urllib.parse.quote(q) + "&count=1"
+        geo = json.loads(fetch_url(geo_url, timeout=6))
+        if geo.get("results"):
+            loc = geo["results"][0]
+            label = f"{loc['name']}, {loc.get('admin1', '')}, {loc.get('country', '')}".strip(", ")
+            return jsonify({"lat": float(loc["latitude"]), "lon": float(loc["longitude"]), "label": label})
+    except Exception as e:
+        print("Open-Meteo geo error:", e)
+
+    return jsonify({"error": "Address not found. Try adding city name (e.g., Dombivli, Kalyan, Mumbai)."}), 404
 
 @app.route("/api/web-search", methods=["POST"])
 def api_web_search():
@@ -439,6 +626,182 @@ def api_web_search():
         return jsonify({"results": results})
     except Exception as e:
         return jsonify({"error": str(e), "results": []})
+
+@app.route("/api/upload-pdf", methods=["POST"])
+def api_upload_pdf():
+    try:
+        user_key = session.get("user_key") or request.form.get("user_key", "").strip()
+        if not user_key:
+            return jsonify({"error": "Please sign in first."}), 401
+        f = request.files.get("file")
+        action = request.form.get("action", "Summarize this study document into key bullet points and important exam questions.")
+        lang = request.form.get("language", "English")
+        sid = request.form.get("session_id", "default")
+        if not f:
+            return jsonify({"error": "No file uploaded."}), 400
+
+        fname = f.filename or "document.pdf"
+        raw = f.read()
+        extracted = ""
+        if fname.lower().endswith(".pdf"):
+            from pypdf import PdfReader
+            reader = PdfReader(BytesIO(raw))
+            pages = [p.extract_text() or "" for p in reader.pages[:12]]
+            extracted = chr(10).join(pages).strip()
+        else:
+            extracted = raw.decode("utf-8", errors="ignore").strip()
+
+        if not extracted:
+            return jsonify({"error": "Could not read text from this PDF (it may be a scanned image PDF—use Dhruvin Lens camera instead!)."}), 400
+
+        prompt = f"Document ({fname}):{chr(10)}{extracted[:9000]}{chr(10)}{chr(10)}Task: {action}"
+        reply_text = ask_gemini(prompt, lang)
+        title = f"PDF: {fname}"[:36]
+        save_msg(user_key, sid, title, "user", f"PDF {fname}: {action}")
+        save_msg(user_key, sid, title, "bot", reply_text)
+        return jsonify({"reply": reply_text})
+    except Exception as e:
+        return jsonify({"error": f"PDF error: {str(e)}"}), 500
+
+@app.route("/api/contacts", methods=["GET"])
+def api_get_contacts():
+    user_key = session.get("user_key") or request.args.get("user_key", "").strip()
+    if not user_key:
+        return jsonify({"error": "Unauthorized"}), 401
+    with db() as c:
+        rows = c.execute("SELECT contact_key, contact_name FROM user_contacts WHERE owner_key = ? ORDER BY contact_name ASC", (user_key,)).fetchall()
+    return jsonify({"contacts": [{"key": r[0], "name": r[1]} for r in rows]})
+
+@app.route("/api/contacts/add", methods=["POST"])
+def api_add_contact():
+    try:
+        data = request.get_json(silent=True) or {}
+        owner_key = session.get("user_key") or str(data.get("user_key", "")).strip()
+        if not owner_key:
+            return jsonify({"error": "Please sign in first."}), 401
+        query = str(data.get("query", "")).strip()
+        nickname = str(data.get("nickname", "")).strip()
+        if not query:
+            return jsonify({"error": "Enter your friend's 10-digit mobile number, email, or username."}), 400
+
+        digits = re.sub(r"\D", "", query)
+        with db() as c:
+            row = None
+            if "@" in query:
+                row = c.execute("SELECT username, email, mobile FROM users WHERE LOWER(email) = ?", (query.lower(),)).fetchone()
+            elif len(digits) >= 7:
+                possible = [f"+{digits}", f"+91{digits}"]
+                row = c.execute("SELECT username, email, mobile FROM users WHERE mobile IN (?, ?)", (possible[0], possible[1])).fetchone()
+            if not row:
+                row = c.execute("SELECT username, email, mobile FROM users WHERE LOWER(username) = ?", (query.lower(),)).fetchone()
+
+            if not row:
+                return jsonify({"error": "Friend not found! Ask them to sign in to Dhruvin AI once first."}), 404
+
+            contact_key = row[1] or row[2]
+            if contact_key == owner_key:
+                return jsonify({"error": "You cannot add yourself as a contact."}), 400
+
+            display_name = nickname or row[0] or contact_key
+            c.execute(
+                "INSERT OR REPLACE INTO user_contacts (owner_key, contact_key, contact_name) VALUES (?, ?, ?)",
+                (owner_key, contact_key, display_name)
+            )
+        return jsonify({"success": True, "contact": {"key": contact_key, "name": display_name}})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/room/messages", methods=["GET"])
+def api_room_messages():
+    room = re.sub(r"[^a-zA-Z0-9_-]", "", request.args.get("room", "DHRUVIN-SQUAD")).upper()[:24] or "DHRUVIN-SQUAD"
+    with db() as c:
+        rows = c.execute(
+            "SELECT id, sender_name, user_key, message, created_at FROM room_messages WHERE room_code = ? ORDER BY id DESC LIMIT 50",
+            (room,)
+        ).fetchall()
+    rows.reverse()
+    return jsonify({
+        "room": room,
+        "messages": [{"id": r[0], "sender": r[1], "user_key": r[2], "message": r[3], "time": r[4]} for r in rows]
+    })
+
+@app.route("/api/room/battle-score", methods=["GET", "POST"])
+def api_battle_score():
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        room = re.sub(r"[^a-zA-Z0-9_-]", "", str(data.get("room", "DHRUVIN-SQUAD"))).upper()[:24] or "DHRUVIN-SQUAD"
+        player = session.get("username") or str(data.get("player", "Player")).strip()
+        score = int(data.get("score", 0))
+        total = int(data.get("total", 3))
+        topic = str(data.get("topic", "Quiz")).strip()[:40]
+        with db() as c:
+            c.execute(
+                "INSERT INTO battle_scores (room_code, player_name, score, total, topic, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (room, player, score, total, topic, time.time())
+            )
+            c.execute(
+                "INSERT INTO room_messages (room_code, sender_name, user_key, message, created_at) VALUES (?, ?, ?, ?, ?)",
+                (room, "🏆 Battle Bot", "system_ai", f"{player} scored {score}/{total} in {topic} Battle!", time.time())
+            )
+        return jsonify({"success": True})
+
+    room = re.sub(r"[^a-zA-Z0-9_-]", "", request.args.get("room", "DHRUVIN-SQUAD")).upper()[:24] or "DHRUVIN-SQUAD"
+    with db() as c:
+        rows = c.execute(
+            "SELECT player_name, SUM(score) as pts, SUM(total) as max_pts FROM battle_scores WHERE room_code = ? GROUP BY player_name ORDER BY pts DESC LIMIT 10",
+            (room,)
+        ).fetchall()
+    return jsonify({"leaderboard": [{"player": r[0], "score": r[1], "total": r[2]} for r in rows]})
+
+@app.route("/api/room/send", methods=["POST"])
+def api_room_send():
+    try:
+        data = request.get_json(silent=True) or {}
+        user_key = session.get("user_key") or str(data.get("user_key", "")).strip()
+        if not user_key:
+            return jsonify({"error": "Please sign in first."}), 401
+        sender_name = session.get("username") or str(data.get("username", "Friend")).strip()
+        room = re.sub(r"[^a-zA-Z0-9_-]", "", str(data.get("room", "DHRUVIN-SQUAD"))).upper()[:24] or "DHRUVIN-SQUAD"
+        msg = str(data.get("message", "")).strip()
+        lang = str(data.get("language", "English")).strip()
+        if not msg:
+            return jsonify({"error": "Empty message"}), 400
+
+        with db() as c:
+            c.execute(
+                "INSERT INTO room_messages (room_code, sender_name, user_key, message, created_at) VALUES (?, ?, ?, ?, ?)",
+                (room, sender_name, user_key, msg, time.time())
+            )
+
+        if "@battle" in msg.lower():
+            b_topic = re.sub(r"@battle", "", msg, flags=re.I).strip() or "General Science & GK"
+            q_prompt = (
+                f"Create 3 fun, fast multiple-choice quiz questions on: {b_topic}. Language: {lang}. "
+                'Return ONLY valid raw JSON (no markdown) in this exact format: '
+                '{"topic":"' + b_topic + '","questions":[{"q":"Question?","options":["A","B","C","D"],"answer":0}]}'
+            )
+            raw_j = ask_gemini(q_prompt, lang)
+            cleaned_j = re.sub(r"^```(?:json)?|```$", "", raw_j.strip(), flags=re.M).strip()
+            with db() as c:
+                c.execute(
+                    "INSERT INTO room_messages (room_code, sender_name, user_key, message, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (room, "⚔️ Quiz Battle", "system_battle", cleaned_j, time.time())
+                )
+            return jsonify({"success": True})
+
+        # If friend tags @ai, Dhruvin AI replies inside the group chat!
+        if "@ai" in msg.lower():
+            clean_q = re.sub(r"@ai", "", msg, flags=re.I).strip() or "Hello friends!"
+            ai_reply = ask_gemini(f"(Group Chat Room {room}, asked by {sender_name}): {clean_q}", lang)
+            with db() as c:
+                c.execute(
+                    "INSERT INTO room_messages (room_code, sender_name, user_key, message, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (room, "👑 Dhruvin AI", "system_ai", ai_reply, time.time())
+                )
+
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
@@ -468,14 +831,13 @@ def chat():
                 "orange": ("theme-sunset", "Sunset Aurora"),
                 "space": ("theme-space", "Deep Space"),
                 "dark": ("theme-space", "Deep Space"),
-                "black": ("theme-space", "Deep Space"),
+                "white": ("theme-white", "Pure White"),
+                "light": ("theme-white", "Pure White"),
+                "black": ("theme-black", "Pure Black"),
                 "yellow": ("theme-yellow", "Yellow Gold"),
                 "gold": ("theme-yellow", "Yellow Gold"),
                 "blue": ("theme-blue", "Ocean Blue"),
-                "red": ("theme-red", "Crimson Red"),
-                "green": ("#00b09b, #96c93d", "Emerald Green"),
-                "purple": ("#654ea3, #eaafc8", "Royal Purple"),
-                "pink": ("#ff758c, #ff7eb3", "Rose Pink")
+                "red": ("theme-red", "Crimson Red")
             }
             chosen_theme, chosen_label = "theme-rainbow", "All Colors (Rainbow)"
             for key, val in theme_map.items():
@@ -488,26 +850,51 @@ def chat():
             save_msg(user_key, sid, title, "bot", reply_text)
             return jsonify({"reply": reply_text, "theme": chosen_theme})
 
-        img_triggers = ("generate image", "generate an image", "create image", "create an image", "draw ", "generate picture", "make an image")
-        edit_triggers = ("change letter", "replace letter", "change to", "turn into", "edit image", "make it ", "change the ")
+        img_triggers = (
+            "generate image", "generate an image", "create image", "create an image",
+            "draw ", "generate picture", "create picture", "make an image", "make a picture"
+        )
+        edit_triggers = (
+            "change ", "replace ", "turn into", "edit image", "edit picture",
+            "make it ", "add ", "remove ", "convert to"
+        )
         if (not image_data and any(t in low for t in img_triggers)) or (image_data and any(t in low for t in edit_triggers)):
             title = ("Art: " + msg)[:36]
             save_msg(user_key, sid, title, "user", msg)
-            art_prompt = msg
-            if image_data:
-                desc = ask_gemini("Describe the visual style, colors, and objects of this image in 1 short sentence.", "English", image_data)
-                if desc and not desc.startswith("AI"):
-                    art_prompt = f"{desc}. Apply this change: {msg}"
-            gen_url, err = generate_ai_image(art_prompt)
-            reply_text = f"Here is your generated image for: {msg}" if gen_url else f"Could not generate image: {err}"
+            gen_url, err = generate_ai_image(msg, image_data)
+            reply_text = f"Here is your image for: {msg}" if gen_url else f"Could not generate image: {err}"
             save_msg(user_key, sid, title, "bot", reply_text)
             return jsonify({"reply": reply_text, "generated_image": gen_url})
+
+        if "interactive_quiz_json" in low:
+            q_prompt = (
+                f"Create 4 multiple-choice questions on: {msg.replace('interactive_quiz_json:', '').strip()}. "
+                f"Language: {lang}. Return ONLY valid raw JSON (no markdown) in this exact format: "
+                '{"topic":"Topic Name","questions":[{"q":"Question?","options":["A","B","C","D"],"answer":0}]} '
+                "where answer is the 0-based index (0, 1, 2, or 3) of the correct option."
+            )
+            raw_json = ask_gemini(q_prompt, lang)
+            cleaned = re.sub(r"^```(?:json)?|```$", "", raw_json.strip(), flags=re.M).strip()
+            try:
+                quiz_obj = json.loads(cleaned)
+                title = ("Quiz: " + quiz_obj.get("topic", "Test"))[:36]
+                save_msg(user_key, sid, title, "user", msg.replace("interactive_quiz_json:", "Quiz:"))
+                save_msg(user_key, sid, title, "bot", f"Interactive Quiz Ready: {quiz_obj.get('topic', '')}")
+                return jsonify({"reply": f"📝 Interactive Quiz: {quiz_obj.get('topic', 'Practice Test')}", "quiz": quiz_obj})
+            except Exception:
+                pass
 
         display_user_msg = ("Lens: " + msg) if image_data else msg
         title = display_user_msg[:36] + ("..." if len(display_user_msg) > 36 else "")
         save_msg(user_key, sid, title, "user", display_user_msg)
 
-        reply_text = ask_gemini(msg, lang, image_data)
+        extra_context = ""
+        if any(w in low for w in ("weather", "temperature", "forecast")):
+            extra_context += "\n" + get_live_weather(msg)
+        if any(c in low for c in ("cricket", "ipl", "score", "match", "kohli", "rohit")):
+            extra_context += "\n" + get_live_cricket(msg)
+
+        reply_text = ask_gemini(msg + extra_context, lang, image_data)
         video = search_youtube(msg)
 
         vid_id = video.get("id") if video else None
@@ -546,7 +933,8 @@ if __name__ == "__main__":
             threading.Thread(target=run_server, args=(port,), daemon=True).start()
             wait_for_server(port)
             ico = ensure_ico()
-            webview.create_window(title="DHRUVIN AI SMART ASSISTANT", url=f"http://127.0.0.1:{port}", width=1200, height=800)
+            webview.create_window(title="DHRUVIN AI SMART ASSISTANT", url=f"http://127.0.0.1:{port}", width=1200, height=800, background_color="#090a0f")
             webview.start(icon=ico if ico and os.path.exists(ico) else None)
         except ImportError:
             app.run(host="0.0.0.0", port=5000, debug=True)
+
