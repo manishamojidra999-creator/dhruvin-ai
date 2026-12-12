@@ -206,86 +206,100 @@ def pil_to_compact_jpeg_url(pil_img):
     b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
     return f"data:image/jpeg;base64,{b64}"
 
-def save_pil_as_url(pil_img):
-    gen_dir = os.path.join(BASE_DIR, "generated")
-    os.makedirs(gen_dir, exist_ok=True)
-    fname = f"art_{int(time.time() * 1000)}_{random.randint(100, 999)}.jpg"
-    fpath = os.path.join(gen_dir, fname)
+def pil_to_data_url(pil_img):
     rgb = pil_img.convert("RGB")
     rgb.thumbnail((768, 768))
-    rgb.save(fpath, format="JPEG", quality=90)
-    url = f"/generated/{fname}"
-    print("Saved generated image:", fpath, "->", url)
-    return url
-
-def normalize_image_to_png(image_data_url):
-    if not image_data_url or "," not in image_data_url:
-        return None, None, None
-    from PIL import Image
-    _, b64 = image_data_url.split(",", 1)
-    raw_bytes = base64.b64decode(b64)
-    pil_img = Image.open(BytesIO(raw_bytes)).convert("RGBA")
     buf = BytesIO()
-    pil_img.save(buf, format="PNG")
-    png_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-    return "image/png", png_b64, pil_img
-
-def save_pil_as_url(pil_img):
-    gen_dir = os.path.join(BASE_DIR, "generated")
-    os.makedirs(gen_dir, exist_ok=True)
-    fname = f"art_{int(time.time() * 1000)}_{random.randint(100, 999)}.jpg"
-    fpath = os.path.join(gen_dir, fname)
-    rgb = pil_img.convert("RGB")
-    rgb.thumbnail((768, 768))
-    rgb.save(fpath, format="JPEG", quality=90)
-    url = f"/generated/{fname}"
-    print("SUCCESS SAVED IMAGE:", fpath, "->", url)
-    return url
+    rgb.save(buf, format="JPEG", quality=88)
+    b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+    return f"data:image/jpeg;base64,{b64}"
 
 def generate_ai_image(prompt, image_data_url=None):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     cf_acc = os.getenv("CF_ACCOUNT_ID", "").strip()
     cf_tok = os.getenv("CF_API_TOKEN", "").strip()
 
-    if not cf_acc or not cf_tok:
-        return None, "Add free CF_ACCOUNT_ID and CF_API_TOKEN (from https://cloudflare.com -> Workers AI -> Use REST API) to your .env file!"
+    clean_prompt = re.sub(r"^(edit image:|generate image:|generate|create|draw|make)\s*(an?\s+)?(image|picture)?\s*(of|:)?\s*", "", prompt, flags=re.I).strip() or prompt
 
-    final_prompt = f"Photorealistic 8k 3D studio render, ultra detailed: {prompt}"
+    if not cf_acc or not cf_tok or "PASTE_" in cf_acc or "your_cloudflare" in cf_acc:
+        return None, "Add CF_ACCOUNT_ID and CF_API_TOKEN in your .env / Render Environment Variables!"
+
+    cf_host = ".".join(["api", "cloudflare", "com"])
+    from PIL import Image
+
+    # A. If user uploaded an image, use Cloudflare Image-to-Image so the original background & crown are preserved!
+    if image_data_url and "," in image_data_url:
+        try:
+            _, b64_in = image_data_url.split(",", 1)
+            src_img = Image.open(BytesIO(base64.b64decode(b64_in))).convert("RGB")
+            src_img.thumbnail((512, 512))
+            buf_in = BytesIO()
+            src_img.save(buf_in, format="PNG")
+            img_int_array = list(buf_in.getvalue())
+
+            edit_prompt = f"Keep the exact same background, golden crown, diamonds, water splash, and lighting, only {clean_prompt}, 8k photorealistic 3D logo"
+            i2i_url = f"https://{cf_host}/client/v4/accounts/{cf_acc}/ai/run/@cf/runwayml/stable-diffusion-v1-5-img2img"
+            i2i_payload = json.dumps({
+                "prompt": edit_prompt[:450],
+                "image": img_int_array,
+                "strength": 0.62,
+                "num_steps": 20
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                i2i_url,
+                data=i2i_payload,
+                headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=40) as resp:
+                raw = resp.read()
+                if raw.startswith(b"{"):
+                    jdata = json.loads(raw.decode("utf-8", errors="ignore"))
+                    b64_out = jdata.get("result", {}).get("image")
+                    if b64_out:
+                        return pil_to_data_url(Image.open(BytesIO(base64.b64decode(b64_out)))), None
+                else:
+                    return pil_to_data_url(Image.open(BytesIO(raw))), None
+        except Exception as e:
+            print("Cloudflare img2img fallback:", e)
+
+    # B. Text-to-Image generation (or fallback with detailed Gemini Vision description)
+    final_prompt = f"Photorealistic 8k ultra-detailed 3D studio render: {clean_prompt}"
     if image_data_url and api_key:
         desc = ask_gemini(
-            "Describe the exact 3D style, crown, diamonds, lighting, and waterfall background of this image in 1 detailed sentence.",
+            "Describe the main subject, golden crown, jewel-encrusted 3D letter, diamonds, and dark waterfall background in 1 detailed sentence.",
             "English",
             image_data_url
         )
         if desc and not desc.startswith("AI Error"):
-            final_prompt = f"Photorealistic 8k 3D render in the exact style of ({desc}), transformed so that: {prompt}"
+            final_prompt = f"3D luxury jewel-encrusted logo, {desc}, modified so that: {clean_prompt}, 8k photorealistic"
 
-    try:
-        cf_host = ".".join(["api", "cloudflare", "com"])
-        cf_url = f"https://{cf_host}/client/v4/accounts/{cf_acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-        payload = json.dumps({"prompt": final_prompt[:480], "steps": 6}).encode("utf-8")
-        req = urllib.request.Request(
-            cf_url,
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {cf_tok}",
-                "Content-Type": "application/json",
-                "User-Agent": "Mozilla/5.0"
-            },
-            method="POST"
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            jdata = json.loads(resp.read().decode("utf-8"))
-            b64_img = jdata.get("result", {}).get("image")
-            if b64_img:
-                from PIL import Image
-                pil_out = Image.open(BytesIO(base64.b64decode(b64_img)))
-                return save_pil_as_url(pil_out), None
-            return None, f"Cloudflare response error: {str(jdata)[:150]}"
-    except urllib.error.HTTPError as e:
-        return None, f"Cloudflare HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')[:160]}"
-    except Exception as e:
-        return None, f"Cloudflare Error: {str(e)}"
+    cf_models = [
+        ("@cf/black-forest-labs/flux-1-schnell", {"prompt": final_prompt[:480], "steps": 6}),
+        ("@cf/stabilityai/stable-diffusion-xl-base-1.0", {"prompt": final_prompt[:480]})
+    ]
+    for model_path, payload_obj in cf_models:
+        try:
+            cf_url = f"https://{cf_host}/client/v4/accounts/{cf_acc}/ai/run/{model_path}"
+            req = urllib.request.Request(
+                cf_url,
+                data=json.dumps(payload_obj).encode("utf-8"),
+                headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=35) as resp:
+                raw = resp.read()
+                if raw.startswith(b"{"):
+                    jdata = json.loads(raw.decode("utf-8", errors="ignore"))
+                    b64_img = jdata.get("result", {}).get("image")
+                    if b64_img:
+                        return pil_to_data_url(Image.open(BytesIO(base64.b64decode(b64_img)))), None
+                else:
+                    return pil_to_data_url(Image.open(BytesIO(raw))), None
+        except Exception as e:
+            print(f"Cloudflare ({model_path}) skip:", e)
+
+    return None, "Could not generate image. Check your Cloudflare Workers AI quota."
 
 _LIVE_REST_MODELS = []
 
@@ -670,7 +684,11 @@ def api_get_contacts():
         return jsonify({"error": "Unauthorized"}), 401
     with db() as c:
         rows = c.execute("SELECT contact_key, contact_name FROM user_contacts WHERE owner_key = ? ORDER BY contact_name ASC", (user_key,)).fetchall()
-    return jsonify({"contacts": [{"key": r[0], "name": r[1]} for r in rows]})
+        contacts_out = []
+        for c_key, c_name in rows:
+            is_app_user = c.execute("SELECT id FROM users WHERE email = ? OR mobile = ?", (c_key, c_key)).fetchone() is not None
+            contacts_out.append({"key": c_key, "name": c_name, "is_app_user": is_app_user})
+    return jsonify({"contacts": contacts_out})
 
 @app.route("/api/contacts/add", methods=["POST"])
 def api_add_contact():
@@ -682,7 +700,7 @@ def api_add_contact():
         query = str(data.get("query", "")).strip()
         nickname = str(data.get("nickname", "")).strip()
         if not query:
-            return jsonify({"error": "Enter your friend's 10-digit mobile number, email, or username."}), 400
+            return jsonify({"error": "Enter a 10-digit mobile number, email, or username."}), 400
 
         digits = re.sub(r"\D", "", query)
         with db() as c:
@@ -695,19 +713,26 @@ def api_add_contact():
             if not row:
                 row = c.execute("SELECT username, email, mobile FROM users WHERE LOWER(username) = ?", (query.lower(),)).fetchone()
 
-            if not row:
-                return jsonify({"error": "Friend not found! Ask them to sign in to Dhruvin AI once first."}), 404
+            if row:
+                contact_key = row[1] or row[2]
+                is_app_user = True
+                display_name = nickname or row[0] or contact_key
+            elif len(digits) >= 7:
+                # Save directly as a Phone Dialer contact even if they don't have Dhruvin AI!
+                contact_key = f"+91{digits}" if len(digits) == 10 else f"+{digits}"
+                is_app_user = False
+                display_name = nickname or contact_key
+            else:
+                return jsonify({"error": "Enter a valid 10-digit mobile number (or registered email/username)."}), 400
 
-            contact_key = row[1] or row[2]
             if contact_key == owner_key:
                 return jsonify({"error": "You cannot add yourself as a contact."}), 400
 
-            display_name = nickname or row[0] or contact_key
             c.execute(
                 "INSERT OR REPLACE INTO user_contacts (owner_key, contact_key, contact_name) VALUES (?, ?, ?)",
                 (owner_key, contact_key, display_name)
             )
-        return jsonify({"success": True, "contact": {"key": contact_key, "name": display_name}})
+        return jsonify({"success": True, "contact": {"key": contact_key, "name": display_name, "is_app_user": is_app_user}})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -821,7 +846,7 @@ def chat():
             msg = "Analyze this image in detail."
 
         low = msg.lower()
-        if any(k in low for k in ["change background", "set background", "background color", "background colour", "make background"]):
+        if not image_data and any(k in low for k in ["change background", "set background", "background color", "background colour", "make background"]):
             theme_map = {
                 "rainbow": ("theme-rainbow", "All Colors (Rainbow)"),
                 "all color": ("theme-rainbow", "All Colors (Rainbow)"),

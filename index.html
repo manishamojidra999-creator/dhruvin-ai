@@ -6,8 +6,8 @@
     <title>DHRUVIN AI SMART ASSISTANT</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="logo.png">
-    <link rel="stylesheet" href="style.css?v=2">
-            <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css?v=80">
+                <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="theme-rainbow" style="background:#090a0f;">
@@ -149,13 +149,13 @@
                     <h2>DHRUVIN AI SMART ASSISTANT</h2>
                 </div>
 
-                <div class="header-controls">
+                                                <div class="header-controls" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end;">
                     <select id="engine-select" class="lang-select" title="Switch Mode">
                         <option value="dhruvin">👑 Dhruvin AI (My App)</option>
                         <option value="friends_chat">👥 Friends Chat</option>
-                        <option value="live_map">🗺️ Live Map</option>
-                        <option value="inapp_movies">🎬 In-App Movies</option>
+                        <option value="live_map">🗺️ 3D Map</option>
                         <option value="offline_kit">📴 Offline Study Kit</option>
+                        <option value="inapp_movies">🎬 In-App Movies</option>
                         <option value="google_web">🔍 Open Google Inside</option>
                         <option value="chatgpt_open">🤖 Open Real ChatGPT</option>
                     </select>
@@ -173,7 +173,26 @@
                         <option value="Chinese|zh-CN">🇨🇳 中文 (Chinese)</option>
                     </select>
 
-                    <button type="button" class="icon-btn" style="background:rgba(37,99,235,0.3); border-color:#3b82f6;" onclick="document.getElementById('engine-select').value='friends_chat'; document.getElementById('engine-select').dispatchEvent(new Event('change'));">👥 Friends</button>`n                    <button type="button" id="call-mode-btn" class="icon-btn" style="background:rgba(16,185,129,0.25); border-color:#10b981;" onclick="toggleHandsFreeCall()">📞 Talk Live</button>
+                    <select class="lang-select" title="Study Tools" onchange="if(this.value){handleBottomStudioSelect(this.value); this.value='';}">
+                        <option value="">📚 Study Tools</option>
+                        <option value="homework">📚 Homework Help</option>
+                        <option value="revision">📝 Quick Revision</option>
+                        <option value="quiz">❓ Interactive Quiz</option>
+                        <option value="book">📖 Book-to-Video</option>
+                        <option value="pdf">📄 Read PDF Notes</option>
+                    </select>
+
+                    <select class="lang-select" title="Local & Daily Hub" onchange="if(this.value){handleBottomStudioSelect(this.value); this.value='';}">
+                        <option value="">🏙️ Local Hub</option>
+                        <option value="train">🚆 Local Train Guide</option>
+                        <option value="exam">⏳ Exam Countdown</option>
+                        <option value="report">📊 Study Report</option>
+                        <option value="civic">🏛️ Civic Helper</option>
+                        <option value="map">🗺️ Open 3D Map</option>
+                    </select>
+
+                    <button type="button" class="icon-btn" style="background:rgba(37,99,235,0.35); border-color:#3b82f6;" onclick="document.getElementById('engine-select').value='friends_chat'; document.getElementById('engine-select').dispatchEvent(new Event('change'));">👥 Friends</button>
+                    <button type="button" id="call-mode-btn" class="icon-btn" style="background:rgba(16,185,129,0.28); border-color:#10b981;" onclick="toggleHandsFreeCall()">📞 Talk Live</button>
                     <button type="button" id="tts-toggle-btn" class="icon-btn">🔊 Voice On</button>
                 </div>
             </header>
@@ -185,18 +204,6 @@
                 </div>
 
                 <div class="input-area">
-                    <!-- One-Tap Student & Creator Studio Chips -->
-                    <div id="studio-quick-bar" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-                        <button type="button" class="lens-chip" onclick="triggerStudioMode('homework')">📚 Homework Help</button>
-                        <button type="button" class="lens-chip" onclick="triggerStudioMode('revision')">📝 Quick Revision</button>
-                        <button type="button" class="lens-chip" onclick="triggerStudioMode('quiz')">❓ Interactive Quiz</button>
-                        <button type="button" class="lens-chip" onclick="openBookToVideo()">📖 Book-to-Video</button>
-                        <button type="button" class="lens-chip" onclick="document.getElementById('pdf-file-input').click()">📄 Read PDF</button>
-                        <button type="button" class="lens-chip" onclick="quickLocalPrompt('Mumbai Central Line local train & metro guide from Dombivli / Kalyan to Thane, Dadar, and CSMT (fast vs slow tips).')">🚆 Local Train Guide</button>
-                        <button type="button" class="lens-chip" onclick="openExamCountdown()">⏳ Exam Countdown</button>
-                        <button type="button" class="lens-chip" style="border-color:#ffd700;" onclick="showWeeklyStudyReport()">📊 Study Report</button>
-                        <button type="button" class="lens-chip" style="border-color:#38bdf8;" onclick="openLocalCivicHelper()">🏛️ Civic Helper</button>
-                    </div>
 
                     <!-- Lens Image Preview + One-Tap Action Chips -->
                     <div id="lens-preview-bar" class="lens-preview-bar hidden" style="display: none;">
@@ -302,12 +309,32 @@
                     <button type="button" class="icon-btn" style="background:#2563eb; font-weight:700;" onclick="searchMapPlace()">🔍 Search</button>
                     <button type="button" class="icon-btn" style="background:#10b981; font-weight:700;" onclick="locateMeOnMap()">📍 My GPS</button>
                     <button type="button" id="map-3d-btn" class="icon-btn" style="background:#8b5cf6; font-weight:700;" onclick="toggleMap3DTilt()">🏢 3D View</button>
+                                        <select class="lang-select" title="Quick Jump Local Places" onchange="if(this.value){var p=this.value.split('|'); jumpMapCoords(parseFloat(p.at(0)), parseFloat(p.at(1)), p.at(2)); this.value='';}">
+                        <option value="">📌 All Local Places ⌄</option>
+                        <option value="19.2183|73.0867|Dombivli East Station">🚉 Dombivli East</option>
+                        <option value="19.2165|73.0815|Dombivli West">🚉 Dombivli West</option>
+                        <option value="19.2128|73.0934|Gograswadi, Dombivli East">📍 Gograswadi</option>
+                        <option value="19.2125|73.0942|Royal Garden, Gograswadi">🌳 Royal Garden</option>
+                        <option value="19.2089|73.0975|DMart, Manpada Road">🛒 DMart Dombivli</option>
+                        <option value="19.2169|73.0885|Phadke Road, Dombivli East">🛣️ Phadke Road</option>
+                        <option value="19.2065|73.0970|Manpada Road, Dombivli East">🛣️ Manpada Road</option>
+                        <option value="19.2035|73.0968|Gharda Circle, MIDC">⭕ Gharda Circle</option>
+                        <option value="19.1795|73.1120|Kolegaon, Dombivli East">📍 Kolegaon</option>
+                        <option value="19.1670|73.0768|Palava City / Xperia Mall">🏙️ Palava City</option>
+                        <option value="19.2265|73.0978|Thakurli Station">🚉 Thakurli</option>
+                        <option value="19.2098|73.0772|Kopar Station">🚉 Kopar</option>
+                        <option value="19.2350|73.1305|Kalyan Junction">🚉 Kalyan Junction</option>
+                        <option value="19.2248|73.1235|Metro Junction Mall, Kalyan">🛍️ Metro Mall Kalyan</option>
+                        <option value="19.1860|72.9759|Thane Station">🚉 Thane</option>
+                        <option value="19.0178|72.8478|Dadar, Mumbai">🚉 Dadar</option>
+                        <option value="18.9398|72.8354|Mumbai CSMT">🚉 Mumbai CSMT</option>
+                    </select>
                     <button type="button" class="lens-chip" onclick="jumpMapCoords(19.2183, 73.0867, 'Dombivli East Railway Station')">🚉 Dombivli</button>
                     <button type="button" class="lens-chip" onclick="jumpMapCoords(19.2350, 73.1305, 'Kalyan Junction')">🚉 Kalyan</button>
                     <button type="button" class="lens-chip" onclick="jumpMapCoords(18.9398, 72.8354, 'Mumbai CSMT')">🚉 CSMT</button>
                 </div>
                 <div id="map-route-banner" class="hidden" style="padding:8px 16px; background:rgba(15,23,42,0.92); border-bottom:1px solid #00f2fe; color:#00f2fe; font-size:0.88rem; font-weight:600; display:none; justify-content:space-between; align-items:center;"></div>
-                <div id="dhruvin-leaflet-map" style="flex:1; width:100%; min-height:380px; z-index:1;"></div>
+                <div id="dhruvin-leaflet-map" style="width:100%; height:calc(100dvh - 135px); min-height:450px; flex:1; position:relative; z-index:1; background:#0b1324;"></div>
             </div>
 
             <!-- View 3: In-App Web Search -->
@@ -347,7 +374,7 @@
         <canvas id="scanner-canvas" class="hidden"></canvas>
     </div>
 
-    <script src="script.js?v=65"></script>
+    <script src="script.js?v=125"></script>
 
     <script>
         (function() {

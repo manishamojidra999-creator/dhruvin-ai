@@ -805,3 +805,80 @@ body.theme-black {
 body.theme-black .chat-container, body.theme-black .sidebar, body.theme-black .input-area {
     background: #050507;
 }
+
+
+@media (max-width: 768px) {
+    .theme-switcher-bar {
+        top: 8px;
+        left: 10px;
+        padding: 4px 8px;
+    }
+    .header-controls {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+    }
+    .header-controls .lang-select,
+    .header-controls .icon-btn {
+        width: 100%;
+        padding: 9px 10px;
+        font-size: 0.85rem;
+        text-align: center;
+    }
+    #studio-quick-bar {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 8px !important;
+        max-height: 150px;
+        overflow-y: auto;
+        padding-right: 2px;
+    }
+    #studio-quick-bar .lens-chip {
+        width: 100%;
+        padding: 10px 8px;
+        font-size: 0.84rem;
+        text-align: center;
+        border-radius: 12px;
+    }
+    .input-wrapper {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+    .input-wrapper input {
+        font-size: 1rem;
+        min-width: 0;
+    }
+    .voice-btn, .send-btn, .img-gen-btn {
+        width: 42px;
+        height: 42px;
+        font-size: 1.1rem;
+        flex-shrink: 0;
+    }
+    #dhruvin-leaflet-map {
+        min-height: 62dvh !important;
+        height: 62dvh !important;
+    }
+}
+
+
+.chat-header {
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.header-brand {
+    min-width: 210px;
+    flex-shrink: 0;
+}
+.header-brand h2 {
+    font-size: 0.96rem;
+    line-height: 1.25;
+}
+.header-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-end;
+    flex: 1;
+}

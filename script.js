@@ -663,122 +663,153 @@ body: JSON.stringify({ room: activeFriendRoom, message: text, user_key: activeUs
 loadFriendMessages();
 }
 async function loadSavedContacts() {
-const bar = document.getElementById('saved-contacts-bar');
-if (!bar) return;
-try {
-const res = await fetch('/api/contacts?user_key=' + encodeURIComponent(activeUserKey));
-const data = await res.json();
-bar.innerHTML = 'Contacts:';
-const contacts = data.contacts || new Array();
-contacts.forEach(c => {
-const b = document.createElement('button');
-b.type = 'button'; b.className = 'lens-chip'; b.textContent = '👤 ' + c.name;
-b.onclick = () => {
-const pair = new Array(activeUserKey, c.key).sort().join('');
-let h = 0;
-for (let i = 0; i < pair.length; i++) { h = ((h << 5) - h) + pair.charCodeAt(i); h |= 0; }
-document.getElementById('friend-room-input').value = 'DM' + Math.abs(h).toString(36).toUpperCase();
-joinFriendRoom();
-};
-bar.appendChild(b);
-});
-} catch (e) {}
+    const bar = document.getElementById('saved-contacts-bar');
+    if (!bar) return;
+    try {
+        const res = await fetch('/api/contacts?user_key=' + encodeURIComponent(activeUserKey));
+        const data = await res.json();
+        bar.innerHTML = '<span style="font-size:0.78rem;color:#aaa;">Contacts:</span>';
+        const contacts = data.contacts || new Array();
+        contacts.forEach(c => {
+            const pill = document.createElement('div');
+            pill.style.cssText = 'display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.12);border:1px solid rgba(138,180,248,0.45);padding:4px 10px;border-radius:14px;font-size:0.8rem;';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = (c.is_app_user ? '👤 ' : '📱 ') + c.name;
+            nameSpan.style.cssText = 'cursor:pointer;font-weight:600;color:#fff;';
+            nameSpan.title = c.is_app_user ? 'Click to Chat in App' : ('Phone Contact: ' + c.key);
+            if (c.is_app_user) {
+                nameSpan.onclick = () => {
+                    const pair = new Array(activeUserKey, c.key).sort().join('_');
+                    let h = 0;
+                    for (let i = 0; i < pair.length; i++) { h = ((h << 5) - h) + pair.charCodeAt(i); h |= 0; }
+                    document.getElementById('friend-room-input').value = 'DM_' + Math.abs(h).toString(36).toUpperCase();
+                    joinFriendRoom();
+                };
+            }
+            pill.appendChild(nameSpan);
+
+            if (c.key && c.key.startsWith('+')) {
+                const callLink = document.createElement('a');
+                callLink.href = 'tel:' + c.key;
+                callLink.textContent = '📞 Call';
+                callLink.style.cssText = 'background:#16a34a;color:#fff;padding:2px 7px;border-radius:10px;text-decoration:none;font-size:0.74rem;font-weight:700;';
+                pill.appendChild(callLink);
+
+                const digitsOnly = c.key.replace(/\D/g, '');
+                const waLink = document.createElement('a');
+                waLink.href = ('https://' + 'wa.me/' + digitsOnly) + '?text=' + encodeURIComponent('Hi ' + c.name + ', calling/messaging you from Dhruvin AI!');
+                waLink.target = '_blank';
+                waLink.rel = 'noopener noreferrer';
+                waLink.textContent = '💬 WA';
+                waLink.style.cssText = 'background:#25D366;color:#111;padding:2px 7px;border-radius:10px;text-decoration:none;font-size:0.74rem;font-weight:700;';
+                pill.appendChild(waLink);
+            }
+
+            bar.appendChild(pill);
+        });
+    } catch (e) {}
 }
+
 async function addNewContactPrompt() {
-const q = prompt("Enter friend's 10-digit Mobile No, Email, or Username:");
-if (!q) return;
-const nick = prompt("Nickname (optional):") || '';
-const res = await fetch('/api/contacts/add', {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ user_key: activeUserKey, query: q.trim(), nickname: nick.trim() })
-});
-const data = await res.json();
-if (!res.ok) { alert(data.error || 'Not found'); return; }
-loadSavedContacts();
+    const q = prompt("Enter 10-digit Mobile Number (works even if they don't have the app) or Email:");
+    if (!q) return;
+    const nick = prompt("Enter Contact Name (e.g. Mom, Dad, Rahul):") || '';
+    const res = await fetch('/api/contacts/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_key: activeUserKey, query: q.trim(), nickname: nick.trim() })
+    });
+    const data = await res.json();
+    if (!res.ok) { alert(data.error || 'Could not save contact'); return; }
+    loadSavedContacts();
 }
-
-let isMap3D = true;
-
-let mapRetryCount = 0;
 
 function initDhruvinMap() {
     const el = document.getElementById('dhruvin-leaflet-map');
     if (!el) return;
-    if (typeof maplibregl === 'undefined') {
-        mapRetryCount++;
-        if (mapRetryCount <= 12) {
-            el.innerHTML = '<div style="padding:20px;color:#00f2fe;font-weight:600;">Loading 3D Map engine... (' + mapRetryCount + ')</div>';
-            setTimeout(initDhruvinMap, 350);
-        } else {
-            el.innerHTML = '<iframe src="https://openstreetmap.org" style="width:100%;height:100%;border:none;"></iframe>';
+    setTimeout(() => {
+        if (typeof maplibregl === 'undefined') {
+            setOsmIframeFallback(el, 19.2183, 73.0867);
+            return;
         }
-        return;
-    }
-    if (!dhruvinMap) {
-        el.innerHTML = '';
-        const satUrl = 'https://' + 'https://arcgisonline.com{z}/{y}/{x}';
-        const osmUrl = 'https://' + 'tile.openstreetmap.org/{z}/{x}/{y}.png';
-        const inline3DStyle = {
-            version: 8,
-            sources: {
-                satellite: { type: 'raster', tiles: new Array(satUrl), tileSize: 256, maxzoom: 19 },
-                streets: { type: 'raster', tiles: new Array(osmUrl), tileSize: 256, maxzoom: 19 }
-            },
-            layers: [
-                { id: 'sat-layer', type: 'raster', source: 'satellite', paint: { 'raster-opacity': 1 } },
-                { id: 'street-overlay', type: 'raster', source: 'streets', paint: { 'raster-opacity': 0.38 } }
-            ]
-        };
+        if (!dhruvinMap) {
+            try {
+                el.innerHTML = '';
+                const osmTiles = ['https://openstreetmap.org{z}/{x}/{y}.png', 'https://openstreetmap.org{z}/{x}/{y}.png', 'https://openstreetmap.org{z}/{x}/{y}.png'];
+                const satTiles = ['https://arcgisonline.com{z}/{y}/{x}'];
+                const inline3DStyle = {
+                    version: 8,
+                    sources: {
+                        streets: { type: 'raster', tiles: osmTiles, tileSize: 256, maxzoom: 19 },
+                        satellite: { type: 'raster', tiles: satTiles, tileSize: 256, maxzoom: 17 }
+                    },
+                    layers: [
+                        { id: 'street-base', type: 'raster', source: 'streets', paint: { 'raster-opacity': 1 } },
+                        { id: 'sat-layer', type: 'raster', source: 'satellite', paint: { 'raster-opacity': 0.45 } }
+                    ]
+                };
+                dhruvinMap = new maplibregl.Map({
+                    container: 'dhruvin-leaflet-map',
+                    style: inline3DStyle,
+                    center: new Array(73.0867, 19.2183),
+                    zoom: 15,
+                    pitch: 55,
+                    bearing: -15
+                });
+                dhruvinMap.addControl(new maplibregl.NavigationControl(), 'top-right');
+                dhruvinMapMarker = new maplibregl.Marker({ color: '#00f2fe' })
+                    .setLngLat(new Array(73.0867, 19.2183))
+                    .setPopup(new maplibregl.Popup().setHTML('<b>Dombivli East</b>'))
+                    .addTo(dhruvinMap);
 
-        dhruvinMap = new maplibregl.Map({
-            container: 'dhruvin-leaflet-map',
-            style: inline3DStyle,
-            center: new Array(73.0867, 19.2183),
-            zoom: 16,
-            pitch: 60,
-            bearing: -20,
-            antialias: true
-        });
-
-        dhruvinMap.addControl(new maplibregl.NavigationControl(), 'top-right');
-
-        dhruvinMapMarker = new maplibregl.Marker({ color: '#00f2fe' })
-            .setLngLat(new Array(73.0867, 19.2183))
-            .setPopup(new maplibregl.Popup().setHTML('<b>Dombivli East</b><br>3D Satellite & Street Map'))
-            .addTo(dhruvinMap);
-    }
-    setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 200);
+                dhruvinMap.on('click', async (e) => {
+                    const lat = e.lngLat.lat.toFixed(6);
+                    const lon = e.lngLat.lng.toFixed(6);
+                    jumpMapCoords(parseFloat(lat), parseFloat(lon), 'Finding exact address...');
+                    try {
+                        const r = await fetch('/api/map-reverse?lat=' + lat + '&lon=' + lon);
+                        const d = await r.json();
+                        jumpMapCoords(parseFloat(lat), parseFloat(lon), d.label || (lat + ', ' + lon));
+                    } catch (err) {}
+                });
+            } catch (err) {
+                setOsmIframeFallback(el, 19.2183, 73.0867);
+            }
+        }
+        if (dhruvinMap) {
+            dhruvinMap.resize();
+            setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 350);
+            setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 900);
+        }
+    }, 120);
 }
 
 function toggleMap3DTilt() {
     if (!dhruvinMap) return;
     isMap3D = !isMap3D;
-    dhruvinMap.easeTo({
-        pitch: isMap3D ? 60 : 0,
-        bearing: isMap3D ? -20 : 0,
-        duration: 800
-    });
+    dhruvinMap.easeTo({ pitch: isMap3D ? 55 : 0, bearing: isMap3D ? -15 : 0, duration: 700 });
     const btn = document.getElementById('map-3d-btn');
     if (btn) btn.textContent = isMap3D ? '🏢 3D View' : '🗺️ 2D Flat';
 }
 
 function jumpMapCoords(lat, lon, label) {
-    initDhruvinMap();
-    if (!dhruvinMap) return;
-    dhruvinMap.flyTo({
-        center: new Array(lon, lat),
-        zoom: 16.5,
-        pitch: isMap3D ? 60 : 0,
-        bearing: isMap3D ? -20 : 0,
-        speed: 1.4
-    });
-    if (dhruvinMapMarker) {
-        dhruvinMapMarker
-            .setLngLat(new Array(lon, lat))
-            .setPopup(new maplibregl.Popup().setHTML('<b>' + label + '</b>'))
-            .addTo(dhruvinMap);
+    const el = document.getElementById('dhruvin-leaflet-map');
+    if (mapFallbackIframe && el) {
+        setOsmIframeFallback(el, lat, lon);
+        return;
     }
+    initDhruvinMap();
+    setTimeout(() => {
+        if (dhruvinMap) {
+            dhruvinMap.flyTo({ center: new Array(lon, lat), zoom: 16, pitch: isMap3D ? 55 : 0, speed: 1.4 });
+            if (dhruvinMapMarker) {
+                dhruvinMapMarker.setLngLat(new Array(lon, lat)).setPopup(new maplibregl.Popup().setHTML('<b>' + label + '</b>')).addTo(dhruvinMap);
+            }
+        } else if (el) {
+            setOsmIframeFallback(el, lat, lon);
+        }
+    }, 180);
 }
 
 function locateMeOnMap() {
@@ -928,3 +959,16 @@ thinkingBubble.textContent = 'Network error: ' + err.message;
 }
 });
 }
+
+
+function handleBottomStudioSelect(val) {
+    if (val === 'homework' || val === 'revision' || val === 'quiz') triggerStudioMode(val);
+    else if (val === 'book') openBookToVideo();
+    else if (val === 'pdf') document.getElementById('pdf-file-input').click();
+    else if (val === 'train') quickLocalPrompt('Mumbai Central Line local train & metro guide from Dombivli / Kalyan to Thane, Dadar, and CSMT (fast vs slow tips).');
+    else if (val === 'exam') openExamCountdown();
+    else if (val === 'report') showWeeklyStudyReport();
+    else if (val === 'civic') openLocalCivicHelper();
+    else if (val === 'map') openDhruvinMap();
+}
+
