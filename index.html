@@ -2,11 +2,11 @@
 <html lang="en" style="background:#090a0f;">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>DHRUVIN AI SMART ASSISTANT</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="logo.png">
-    <link rel="stylesheet" href="style.css?v=80">
+    <link rel="stylesheet" href="style.css?v=150">
                 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
@@ -144,6 +144,7 @@
         <!-- Main Chat & Media Container -->
         <main class="chat-container">
             <header class="chat-header">
+                <button type="button" id="mobile-menu-btn" class="icon-btn mobile-only-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">☰</button>
                 <div class="header-brand">
                     <img src="logo.png" alt="Logo" class="header-logo">
                     <h2>DHRUVIN AI SMART ASSISTANT</h2>
@@ -194,6 +195,7 @@
                     <button type="button" class="icon-btn" style="background:rgba(37,99,235,0.35); border-color:#3b82f6;" onclick="document.getElementById('engine-select').value='friends_chat'; document.getElementById('engine-select').dispatchEvent(new Event('change'));">👥 Friends</button>
                     <button type="button" id="call-mode-btn" class="icon-btn" style="background:rgba(16,185,129,0.28); border-color:#10b981;" onclick="toggleHandsFreeCall()">📞 Talk Live</button>
                     <button type="button" id="tts-toggle-btn" class="icon-btn">🔊 Voice On</button>
+                    <button type="button" id="header-saved-chats-btn" class="icon-btn" style="background:rgba(245,158,11,0.28); border-color:#f59e0b;" onclick="toggleMobileSavedChats()">📜 Saved Chats</button>
                 </div>
             </header>
 
@@ -374,7 +376,7 @@
         <canvas id="scanner-canvas" class="hidden"></canvas>
     </div>
 
-    <script src="script.js?v=125"></script>
+    <script src="script.js?v=170"></script>
 
     <script>
         (function() {

@@ -132,7 +132,7 @@ async function loadSavedSessions() {
 
             item.appendChild(titleSpan);
             item.appendChild(delBtn);
-            item.addEventListener('click', () => openSavedSession(s.session_id));
+            item.addEventListener('click', () => { openSavedSession(s.session_id); const sb = document.querySelector('.sidebar'); if (sb) sb.classList.remove('open'); });
             historyList.appendChild(item);
         });
     } catch (e) {}
@@ -178,7 +178,7 @@ if (newChatBtn) {
         if (engineSelect) engineSelect.value = 'dhruvin';
         hideAllViews();
         if (dhruvinView) dhruvinView.classList.remove('hidden');
-        chatMessages.innerHTML = '<div class="message bot-message">New chat started! How can I help you?</div>';
+        chatMessages.innerHTML = '<div class="message bot-message">New chat started! How can I help you?</div>'; const sb = document.querySelector('.sidebar'); if (sb) sb.classList.remove('open');
         loadSavedSessions();
     });
 }
@@ -725,62 +725,54 @@ async function addNewContactPrompt() {
     loadSavedContacts();
 }
 
+let isMap3D = true;
+let mapFallbackIframe = false;
+let endMapMarker = null;
+let mapSuggestTimer = null;
+
+function setOsmIframeFallback(el, lat, lon) {
+    mapFallbackIframe = true;
+    const d = 0.012;
+    const bbox = (lon - d) + '%2C' + (lat - d) + '%2C' + (lon + d) + '%2C' + (lat + d);
+    el.innerHTML = '<iframe src="https://openstreetmap.org' + bbox + '&layer=mapnik&marker=' + lat + '%2C' + lon + '" style="width:100%;height:100%;min-height:400px;border:none;display:block;"></iframe>';
+}
+
 function initDhruvinMap() {
     const el = document.getElementById('dhruvin-leaflet-map');
     if (!el) return;
     setTimeout(() => {
-        if (typeof maplibregl === 'undefined') {
-            setOsmIframeFallback(el, 19.2183, 73.0867);
-            return;
-        }
+        if (typeof maplibregl === 'undefined') { setOsmIframeFallback(el, 19.2183, 73.0867); return; }
         if (!dhruvinMap) {
             try {
                 el.innerHTML = '';
-                const osmTiles = ['https://openstreetmap.org{z}/{x}/{y}.png', 'https://openstreetmap.org{z}/{x}/{y}.png', 'https://openstreetmap.org{z}/{x}/{y}.png'];
-                const satTiles = ['https://arcgisonline.com{z}/{y}/{x}'];
-                const inline3DStyle = {
-                    version: 8,
-                    sources: {
-                        streets: { type: 'raster', tiles: osmTiles, tileSize: 256, maxzoom: 19 },
-                        satellite: { type: 'raster', tiles: satTiles, tileSize: 256, maxzoom: 17 }
-                    },
-                    layers: [
-                        { id: 'street-base', type: 'raster', source: 'streets', paint: { 'raster-opacity': 1 } },
-                        { id: 'sat-layer', type: 'raster', source: 'satellite', paint: { 'raster-opacity': 0.45 } }
-                    ]
-                };
+                const osmA = 'https://a.tile.' + 'openstreetmap.org/{z}/{x}/{y}.png';
+                const osmB = 'https://b.tile.' + 'openstreetmap.org/{z}/{x}/{y}.png';
+                const satA = 'https://server.' + 'https://arcgisonline.com{z}/{y}/{x}';
                 dhruvinMap = new maplibregl.Map({
                     container: 'dhruvin-leaflet-map',
-                    style: inline3DStyle,
+                    style: {
+                        version: 8,
+                        sources: {
+                            streets: { type: 'raster', tiles: new Array(osmA, osmB), tileSize: 256, maxzoom: 19 },
+                            satellite: { type: 'raster', tiles: new Array(satA), tileSize: 256, maxzoom: 17 }
+                        },
+                        layers: [
+                            { id: 'street-base', type: 'raster', source: 'streets', paint: { 'raster-opacity': 1 } },
+                            { id: 'sat-layer', type: 'raster', source: 'satellite', paint: { 'raster-opacity': 0.42 } }
+                        ]
+                    },
                     center: new Array(73.0867, 19.2183),
                     zoom: 15,
                     pitch: 55,
                     bearing: -15
                 });
                 dhruvinMap.addControl(new maplibregl.NavigationControl(), 'top-right');
-                dhruvinMapMarker = new maplibregl.Marker({ color: '#00f2fe' })
-                    .setLngLat(new Array(73.0867, 19.2183))
-                    .setPopup(new maplibregl.Popup().setHTML('<b>Dombivli East</b>'))
-                    .addTo(dhruvinMap);
-
-                dhruvinMap.on('click', async (e) => {
-                    const lat = e.lngLat.lat.toFixed(6);
-                    const lon = e.lngLat.lng.toFixed(6);
-                    jumpMapCoords(parseFloat(lat), parseFloat(lon), 'Finding exact address...');
-                    try {
-                        const r = await fetch('/api/map-reverse?lat=' + lat + '&lon=' + lon);
-                        const d = await r.json();
-                        jumpMapCoords(parseFloat(lat), parseFloat(lon), d.label || (lat + ', ' + lon));
-                    } catch (err) {}
-                });
-            } catch (err) {
-                setOsmIframeFallback(el, 19.2183, 73.0867);
-            }
+                dhruvinMapMarker = new maplibregl.Marker({ color: '#00f2fe' }).setLngLat(new Array(73.0867, 19.2183)).addTo(dhruvinMap);
+            } catch (err) { setOsmIframeFallback(el, 19.2183, 73.0867); }
         }
         if (dhruvinMap) {
             dhruvinMap.resize();
-            setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 350);
-            setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 900);
+            setTimeout(() => { if (dhruvinMap) dhruvinMap.resize(); }, 400);
         }
     }, 120);
 }
@@ -795,91 +787,88 @@ function toggleMap3DTilt() {
 
 function jumpMapCoords(lat, lon, label) {
     const el = document.getElementById('dhruvin-leaflet-map');
-    if (mapFallbackIframe && el) {
-        setOsmIframeFallback(el, lat, lon);
-        return;
+    const banner = document.getElementById('map-route-banner');
+    if (banner && label) {
+        banner.style.display = 'flex';
+        banner.classList.remove('hidden');
+        banner.innerHTML = '<span>📍 <strong>' + label + '</strong></span><button type="button" class="icon-btn" style="padding:3px 10px;font-size:0.78rem;" onclick="clearMapRoute()">✕</button>';
     }
+    if (mapFallbackIframe && el) { setOsmIframeFallback(el, lat, lon); return; }
     initDhruvinMap();
     setTimeout(() => {
         if (dhruvinMap) {
-            dhruvinMap.flyTo({ center: new Array(lon, lat), zoom: 16, pitch: isMap3D ? 55 : 0, speed: 1.4 });
-            if (dhruvinMapMarker) {
-                dhruvinMapMarker.setLngLat(new Array(lon, lat)).setPopup(new maplibregl.Popup().setHTML('<b>' + label + '</b>')).addTo(dhruvinMap);
-            }
-        } else if (el) {
-            setOsmIframeFallback(el, lat, lon);
-        }
+            dhruvinMap.flyTo({ center: new Array(lon, lat), zoom: 16, pitch: isMap3D ? 55 : 0, speed: 1.5 });
+            if (dhruvinMapMarker) dhruvinMapMarker.setLngLat(new Array(lon, lat)).setPopup(new maplibregl.Popup().setHTML('<b>' + label + '</b>')).addTo(dhruvinMap);
+        } else if (el) { setOsmIframeFallback(el, lat, lon); }
     }, 180);
 }
 
 function locateMeOnMap() {
     if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(p => jumpMapCoords(p.coords.latitude, p.coords.longitude, '📍 Your Live GPS Location'));
+        navigator.geolocation.getCurrentPosition(p => jumpMapCoords(p.coords.latitude, p.coords.longitude, '📍 Your GPS Location'));
     }
 }
 
-let endMapMarker = null;
+function liveMapSuggest() {
+    clearTimeout(mapSuggestTimer);
+    const inp = document.getElementById('map-search-input');
+    const box = document.getElementById('map-suggestions-box');
+    const q = inp ? inp.value.trim() : '';
+    if (!box) return;
+    if (q.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    mapSuggestTimer = setTimeout(async () => {
+        try {
+            const res = await fetch('/api/map-search?q=' + encodeURIComponent(q));
+            const data = await res.json();
+            const results = data.results || new Array();
+            if (!results.length) { box.classList.add('hidden'); return; }
+            box.innerHTML = '';
+            results.forEach(item => {
+                const row = document.createElement('div');
+                row.style.cssText = 'padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.12);cursor:pointer;font-size:0.86rem;color:#f4f4f6;';
+                row.textContent = '📍 ' + item.label;
+                row.onclick = () => { inp.value = item.label; box.classList.add('hidden'); jumpMapCoords(item.lat, item.lon, item.label); };
+                box.appendChild(row);
+            });
+            box.classList.remove('hidden');
+        } catch (e) {}
+    }, 300);
+}
 
 function drawRouteOn3DMap(routeData) {
     initDhruvinMap();
-    if (!dhruvinMap) return;
-
     const s = routeData.start;
     const e = routeData.end;
-    const coords = routeData.coordinates || new Array(new Array(s.lon, s.lat), new Array(e.lon, e.lat));
-
-    if (dhruvinMapMarker) {
-        dhruvinMapMarker.setLngLat(new Array(s.lon, s.lat)).setPopup(new maplibregl.Popup().setHTML('<b>Start:</b> ' + s.label));
-    }
-    if (endMapMarker) endMapMarker.remove();
-    endMapMarker = new maplibregl.Marker({ color: '#ef4444' })
-        .setLngLat(new Array(e.lon, e.lat))
-        .setPopup(new maplibregl.Popup().setHTML('<b>Destination:</b> ' + e.label))
-        .addTo(dhruvinMap);
-
-    const geojson = {
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: coords }
-    };
-
-    const addOrUpdateLine = () => {
-        if (dhruvinMap.getSource('dhruvin-route-src')) {
-            dhruvinMap.getSource('dhruvin-route-src').setData(geojson);
-        } else {
-            dhruvinMap.addSource('dhruvin-route-src', { type: 'geojson', data: geojson });
-            dhruvinMap.addLayer({
-                id: 'dhruvin-route-line',
-                type: 'line',
-                source: 'dhruvin-route-src',
-                layout: { 'line-join': 'round', 'line-cap': 'round' },
-                paint: { 'line-color': '#00f2fe', 'line-width': 6 }
-            });
-        }
-    };
-
-    if (dhruvinMap.isStyleLoaded()) addOrUpdateLine();
-    else dhruvinMap.once('load', addOrUpdateLine);
-
-    const bounds = new maplibregl.LngLatBounds();
-    coords.forEach(c => bounds.extend(c));
-    dhruvinMap.fitBounds(bounds, { padding: 65, pitch: isMap3D ? 55 : 0, duration: 1200 });
-
     const banner = document.getElementById('map-route-banner');
     if (banner) {
         banner.style.display = 'flex';
         banner.classList.remove('hidden');
-        banner.innerHTML = '<span>🛣️ Route: <strong>' + routeData.distance_km + ' km</strong> (~' + routeData.duration_min + ' min)</span><button type="button" class="icon-btn" style="padding:3px 10px;font-size:0.78rem;" onclick="clearMapRoute()">✕ Clear</button>';
+        banner.innerHTML = '<span>🛣️ <strong>' + routeData.distance_km + ' km</strong> (~' + routeData.duration_min + ' min): ' + s.label + ' → ' + e.label + '</span><button type="button" class="icon-btn" style="padding:3px 10px;font-size:0.78rem;" onclick="clearMapRoute()">✕</button>';
     }
+    if (!dhruvinMap) { const el = document.getElementById('dhruvin-leaflet-map'); if (el) setOsmIframeFallback(el, e.lat, e.lon); return; }
+    const coords = routeData.coordinates || new Array(new Array(s.lon, s.lat), new Array(e.lon, e.lat));
+    if (dhruvinMapMarker) dhruvinMapMarker.setLngLat(new Array(s.lon, s.lat));
+    if (endMapMarker) endMapMarker.remove();
+    endMapMarker = new maplibregl.Marker({ color: '#ef4444' }).setLngLat(new Array(e.lon, e.lat)).addTo(dhruvinMap);
+    const geojson = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
+    const drawFn = () => {
+        if (dhruvinMap.getSource('dhruvin-route-src')) dhruvinMap.getSource('dhruvin-route-src').setData(geojson);
+        else {
+            dhruvinMap.addSource('dhruvin-route-src', { type: 'geojson', data: geojson });
+            dhruvinMap.addLayer({ id: 'dhruvin-route-line', type: 'line', source: 'dhruvin-route-src', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#00f2fe', 'line-width': 6 } });
+        }
+    };
+    if (dhruvinMap.isStyleLoaded()) drawFn(); else dhruvinMap.once('load', drawFn);
+    const bounds = new maplibregl.LngLatBounds();
+    coords.forEach(c => bounds.extend(c));
+    dhruvinMap.fitBounds(bounds, { padding: 60, pitch: isMap3D ? 55 : 0, duration: 1100 });
 }
 
 function clearMapRoute() {
     const banner = document.getElementById('map-route-banner');
     if (banner) { banner.style.display = 'none'; banner.classList.add('hidden'); }
     if (endMapMarker) { endMapMarker.remove(); endMapMarker = null; }
-    if (dhruvinMap && dhruvinMap.getLayer('dhruvin-route-line')) {
-        dhruvinMap.removeLayer('dhruvin-route-line');
-        dhruvinMap.removeSource('dhruvin-route-src');
-    }
+    if (dhruvinMap && dhruvinMap.getLayer('dhruvin-route-line')) { dhruvinMap.removeLayer('dhruvin-route-line'); dhruvinMap.removeSource('dhruvin-route-src'); }
 }
 
 async function searchMapPlace() {
@@ -889,34 +878,20 @@ async function searchMapPlace() {
     const q = inp ? inp.value.trim() : '';
     if (!q) return;
     initDhruvinMap();
-
-    const routeMatch = q.match(/^(.+?)\s+to\s+(.+)$/i);
-    if (routeMatch) {
-        try {
-            const res = await fetch('/api/map-route?start=' + encodeURIComponent(routeMatch.at(1).trim()) + '&end=' + encodeURIComponent(routeMatch.at(2).trim()));
-            const data = await res.json();
-            if (!res.ok) { alert(data.error || 'Route not found.'); return; }
-            drawRouteOn3DMap(data);
-        } catch (err) {
-            alert('Route error: ' + err.message);
-        }
+    const m = q.match(/^(.+?)\s+to\s+(.+)$/i);
+    if (m) {
+        const res = await fetch('/api/map-route?start=' + encodeURIComponent(m.at(1).trim()) + '&end=' + encodeURIComponent(m.at(2).trim()));
+        const data = await res.json();
+        if (!res.ok) { alert(data.error || 'Route not found'); return; }
+        drawRouteOn3DMap(data);
         return;
     }
-
     clearMapRoute();
-    try {
-        const res = await fetch('/api/map-search?q=' + encodeURIComponent(q));
-        const data = await res.json();
-        const results = data.results || new Array();
-        if (!results.length) {
-            alert('Address not found. Try adding city name (e.g., Dombivli, Kalyan, Mumbai).');
-            return;
-        }
-        const top = results.at(0);
-        jumpMapCoords(top.lat, top.lon, top.label);
-    } catch (err) {
-        alert('Map search error: ' + err.message);
-    }
+    const res = await fetch('/api/map-search?q=' + encodeURIComponent(q));
+    const data = await res.json();
+    const results = data.results || new Array();
+    if (!results.length) { alert('Place not found. Pick from 📌 All Local Places!'); return; }
+    jumpMapCoords(results.at(0).lat, results.at(0).lon, results.at(0).label);
 }
 
 if (chatForm) {
@@ -972,3 +947,12 @@ function handleBottomStudioSelect(val) {
     else if (val === 'map') openDhruvinMap();
 }
 
+
+
+function toggleMobileSavedChats() {
+    const sb = document.querySelector('.sidebar');
+    if (sb) {
+        sb.classList.toggle('open');
+        if (sb.classList.contains('open')) loadSavedSessions();
+    }
+}
